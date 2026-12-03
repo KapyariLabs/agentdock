@@ -18,7 +18,7 @@
     const color = /^#[0-9a-f]{6}$/i.test(info.color || '') ? info.color : '#3B82F6';
     const label = String(info.label || info.owner);
     const shared = info.mode === 'shared' && info.collaborators && info.collaborators.length > 1;
-    const text = shared ? `${label} and ${info.collaborators.length - 1} more are using this tab` : `${label} is using this tab`;
+    const text = shared ? `${label} + ${info.collaborators.length - 1} more are working in this tab` : `${label} is working in this tab`;
     const key = color + '|' + text;
     if (host && key === lastKey) return;
     lastKey = key;
@@ -39,16 +39,16 @@
         @keyframes in { from { opacity: 0; } to { opacity: 1; } }
         @keyframes out { to { opacity: 0; } }
         /* Inner edge glow: wide and soft, breathing slowly. */
-        .glow { position: absolute; inset: 0; box-shadow: inset 0 0 28px 2px ${color}55, inset 0 0 90px 8px ${color}22; animation: breathe 3.2s ease-in-out infinite; }
-        @keyframes breathe { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
+        .glow { position: absolute; inset: 0; box-shadow: inset 0 0 0 2px ${color}, inset 0 0 22px 4px ${color}cc, inset 0 0 70px 12px ${color}66, inset 0 0 160px 20px ${color}26; animation: breathe 2.4s ease-in-out infinite; }
+        @keyframes breathe { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
         /* A thin bright line that runs round the edge. */
         .edge { position: absolute; inset: 0; padding: 1.5px; border-radius: 0;
-          background: conic-gradient(from var(--a, 0deg), transparent 0deg, ${color} 50deg, transparent 110deg, transparent 180deg, ${color}aa 230deg, transparent 290deg);
+          padding: 3px; background: conic-gradient(from var(--a, 0deg), transparent 0deg, #fff 30deg, ${color} 60deg, transparent 120deg, transparent 180deg, #ffffffcc 210deg, ${color} 240deg, transparent 300deg); filter: drop-shadow(0 0 6px ${color});
           -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-          animation: spin 4.5s linear infinite; opacity: .9; }
+          animation: spin 3.5s linear infinite; opacity: 1; }
         @property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
         @keyframes spin { to { --a: 360deg; } }
-        .pill { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 9px;
+        .pill { position: fixed; left: 50%; bottom: 20px; border: 1px solid ${color}88; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 9px;
           padding: 8px 14px 8px 11px; border-radius: 999px; background: rgba(12,12,15,.82); backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
           color: #f4f4f5; box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.08);
           font: 500 12.5px/1 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif; letter-spacing: -.005em; white-space: nowrap;
@@ -56,9 +56,11 @@
         @keyframes pill { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translateX(-50%); } }
         .spin { width: 11px; height: 11px; border-radius: 50%; border: 1.25px solid ${color}40; border-top-color: ${color}; animation: rot .8s linear infinite; }
         @keyframes rot { to { transform: rotate(360deg); } }
+        .brand { font-weight: 700; color: #fff; }
+        .sep { width: 1px; height: 12px; background: rgba(255,255,255,.25); }
         @media (prefers-reduced-motion: reduce) { .glow, .edge, .spin { animation: none; } }
       </style>
-      <div class="wrap"><div class="glow"></div><div class="edge"></div><div class="pill"><span class="spin"></span><span class="t"></span></div></div>
+      <div class="wrap"><div class="glow"></div><div class="edge"></div><div class="pill"><span class="spin"></span><b class="brand">AgentDock</b><span class="sep"></span><span class="t"></span></div></div>
     `;
     host.shadowRoot.querySelector('.t').textContent = text;
   }

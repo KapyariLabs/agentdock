@@ -138,6 +138,12 @@
     down: '<svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>',
     right: '<svg viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></svg>',
     tick: '<svg class="tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+    gauge: '<svg viewBox="0 0 24 24"><path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="m12 13 3.5-4"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>',
+    user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>',
+    plug: '<svg viewBox="0 0 24 24"><path d="M9 3.5v4M15 3.5v4"/><path d="M6.5 7.5h11v4a5.5 5.5 0 0 1-11 0z"/><path d="M12 17v3.5"/></svg>',
+    archive: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-10M10 12.5h4"/></svg>',
+    trash: '<svg viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/></svg>',
     folder: '<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>',
     hammer: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5 18 10l-8.5 8.5a2.5 2.5 0 0 1-3.5-3.5z"/><path d="m13 5 3-1.5 4.5 4.5L19 11"/></svg>',
     archive: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9M10 12.5h4"/></svg>',
@@ -337,12 +343,15 @@
   }
   const isPinned = (id) => (UI().pins || []).includes(id);
   const folderOf = (id) => (UI().inFolder || {})[id] || '';
+  // Gmail-style picking: click a chat's picture to tick it; bulk Archive / Delete appear at the top.
+  if (!S.sel) S.sel = new Set();
+  const selPic = (id, pic) => `<span class="selbox${S.sel.has(id) ? ' on' : ''}" data-sel="${esc(id)}" title="Select">${S.sel.has(id) ? `<span class="selck">${I.tick}</span>` : pic}</span>`;
   function chatRow(x) {
     const p = profile(x.account);
     const pj = projectById(x.project);
     const sub = x.busy ? `<span class="rb">${x.steps?.length ? 'Working' : 'Thinking'}…</span>` : `<span class="rd">${esc(ago(x.updated))}</span>`;
-    return `<div class="row${S.view === 'chat' && S.curId === x.id ? ' on' : ''}" data-open="${esc(x.id)}" draggable="true">
-      ${av(p, 'sm', x.busy)}
+    return `<div class="row${S.view === 'chat' && S.curId === x.id ? ' on' : ''}${S.sel.has(x.id) ? ' picked' : ''}" data-open="${esc(x.id)}" draggable="true">
+      ${selPic(x.id, av(p, 'sm', x.busy))}
       <span class="rt"><span class="rl">${esc(x.title || 'New chat')}</span><span class="rn"><span style="color:${colorOf(p)}">${esc(nameFor(x.account))}</span>${pj ? ` · ${esc(pj.name)}` : ''} · ${sub}</span></span>
       <span class="acts"><button data-pin="${esc(x.id)}" title="${isPinned(x.id) ? 'Unpin' : 'Pin'}" type="button" class="${isPinned(x.id) ? 'on' : ''}">${I.pin}</button><button data-rowmenu="c|${esc(x.id)}" title="More" type="button">${I.more}</button></span>
     </div>`;
@@ -351,8 +360,8 @@
     const faces = g.agents.slice(0, 3).map((a) => av(profile(a.id), 'xs')).join('');
     const live = g.run?.running && g.run.speaking;
     const sub = live ? `<span class="rb">${esc(nameFor(g.run.speaking))} is ${g.run.status?.[g.run.speaking]?.state === 'working' ? 'working' : 'thinking'}…</span>` : `<span class="rd">${esc(ago(g.updated))}</span>`;
-    return `<div class="row grp${S.view === 'group' && S.groupId === g.id ? ' on' : ''}" data-open-group="${esc(g.id)}" draggable="true">
-      <span class="stack n${Math.min(3, g.agents.length)}">${faces}</span>
+    return `<div class="row grp${S.view === 'group' && S.groupId === g.id ? ' on' : ''}${S.sel.has(g.id) ? ' picked' : ''}" data-open-group="${esc(g.id)}" draggable="true">
+      ${selPic(g.id, `<span class="stack n${Math.min(3, g.agents.length)}">${faces}</span>`)}
       <span class="rt"><span class="rl">${esc(g.title || 'Group chat')}</span><span class="rn"><span>Group</span> · ${sub}</span></span>
       <span class="acts"><button data-pin="${esc(g.id)}" title="${isPinned(g.id) ? 'Unpin' : 'Pin'}" type="button" class="${isPinned(g.id) ? 'on' : ''}">${I.pin}</button><button data-rowmenu="g|${esc(g.id)}" title="More" type="button">${I.more}</button></span>
     </div>`;
@@ -397,6 +406,11 @@
     const archCount = S.sessions.filter((x) => x.archived).length;
     html += `<div class="list-foot">${!S.showArchived ? `<button class="arch-line" data-new-folder type="button">${I.plus}New folder</button>` : ''}${archCount || S.showArchived ? `<button class="arch-line" data-toggle-arch type="button">${S.showArchived ? '← Back to chats' : `Archived (${archCount})`}</button>` : ''}</div>`;
     put($('chat-list'), html);
+    for (const id of [...S.sel]) if (!S.sessions.some((x) => x.id === id) && !S.groups.some((g) => g.id === id)) S.sel.delete(id);
+    const nSel = S.sel.size;
+    $('bulk').classList.toggle('hidden', !nSel);
+    $('chats-head').classList.toggle('hidden', Boolean(nSel));
+    if (nSel) put($('bulk'), `<button class="bk-x" data-sel-clear type="button" title="Clear selection">${I.x}</button><b>${nSel} selected</b><span class="grow"></span><button class="bk-b" data-sel-all type="button" title="Select all shown">All</button><button class="bk-i" data-bulk="arch" type="button" title="${S.showArchived ? 'Move back from archive' : 'Archive'}">${I.archive}</button><button class="bk-i danger" data-bulk="del" type="button" title="Delete">${I.trash}</button>`);
 
     // Menu tab: what is running right now, and the last few chats.
     const live = items.filter((it) => it.busy && !it.x?.archived);
@@ -406,7 +420,7 @@
     const ordered = orderedProfiles().filter((p) => ready(p) || busyOf(p.id));
     put($('rings'), ordered.map((p) => {
       const st = stateOf(p);
-      return `<button class="ring${S.view === 'agent' && S.agentId === p.id ? ' on' : ''}" data-agent="${esc(p.id)}" type="button" title="${esc(nameOf(p) + ' · ' + st.text)}">${av(p, 'sm', busyOf(p.id))}</button>`;
+      return `<button class="ring${S.view === 'agent' && S.agentId === p.id ? ' on' : ''}" data-agent="${esc(p.id)}" type="button" title="${esc(nameOf(p) + ' · ' + st.text)}">${av(p, 'sm')}</button>`;
     }).join(''));
 
     const nReady = S.profiles.filter((p) => ready(p)).length;
@@ -438,7 +452,7 @@
     const web = k.mode === 'chat' && p.provider === 'codex';
     const ml = web ? 'ChatGPT' : (k.mode === 'chat' && p.provider === 'claude' ? 'Chat · ' : '') + (modelLabel(p.provider, k.model) || (p.provider === 'gemini' ? '' : 'Pick a model'));
     const el = web ? '' : effortLabel(p.provider, k.effort);
-    return `<button class="ctl-btn pickc" data-menu="model" type="button">${av(p, 'xs', busyOf(p.id))}<span class="lbl"><b>${esc(nameOf(p))}</b>${ml ? `<i>${esc(ml)}</i>` : ''}${el ? `<i>${esc(el)}</i>` : ''}</span>${I.down}</button>`;
+    return `<button class="ctl-btn pickc" data-menu="model" type="button">${av(p, 'xs')}<span class="lbl"><b>${esc(nameOf(p))}</b>${ml ? `<i>${esc(ml)}</i>` : ''}${el ? `<i>${esc(el)}</i>` : ''}</span>${I.down}</button>`;
   }
   // Messages typed while the agent is still working wait here until the reply is done.
   function queueHtml(q) {
@@ -466,11 +480,11 @@
       </div>`}
       ${opts.fine ? `<div class="fine">${opts.fine}</div>` : ''}</div>`;
   }
-  const permChip = (work, attr = 'data-menu="perm"') => `<button class="ctl-btn perm${work ? ' bypass' : ''}" ${attr} type="button" title="Permissions">${work ? I.bolt : I.lock}<span class="lbl">${work ? 'Bypass permissions' : 'Restricted'}</span>${I.down}</button>`;
+  const permChip = (work, attr = 'data-menu="perm"') => `<button class="ctl-btn perm${work ? ' bypass' : ''}" ${attr} type="button" title="Permissions">${work ? I.bolt : I.lock}<span class="lbl">${work ? 'Bypass permissions' : 'Ask first'}</span>${I.down}</button>`;
   function permMenuHtml(work, attr = 'data-m-perm') {
     return `<div class="mh">Permissions</div>
-      <button class="mi pm${!work ? ' on' : ''}" ${attr}="0" type="button"><span class="pm-ic">${I.lock}</span><span class="ml"><b>Restricted</b><small>Chat only. Can't edit files, run commands or use Chrome.</small></span>${I.tick}</button>
-      <button class="mi pm${work ? ' on' : ''}" ${attr}="1" type="button"><span class="pm-ic warn">${I.bolt}</span><span class="ml"><b>Bypass permissions</b><small>Edits files, runs commands and uses Chrome without asking.</small></span>${I.tick}</button>`;
+      <button class="mi pm${!work ? ' on' : ''}" ${attr}="0" type="button"><span class="pm-ic">${I.lock}</span><span class="ml"><b>Ask first</b><small>Reads and browses freely. Shows you a card to allow anything else.</small></span>${I.tick}</button>
+      <button class="mi pm${work ? ' on' : ''}" ${attr}="1" type="button"><span class="pm-ic warn">${I.bolt}</span><span class="ml"><b>Bypass permissions</b><small>Edits files, runs commands and uses Chrome without asking (risky things still need a card).</small></span>${I.tick}</button>`;
   }
   function projectMenuHtml() {
     const k = pick();
@@ -490,7 +504,8 @@
     m.style.left = '0px'; m.style.top = '0px';
     const w = m.offsetWidth, h = m.offsetHeight;
     let left = Math.min(r.left, window.innerWidth - w - 10);
-    let top = r.top - h - 8;
+    let top = anchor.below ? r.bottom : r.top - h - 8;
+    if (anchor.below && top + h > window.innerHeight - 10) top = r.top - h - 8;
     if (top < 10) top = Math.min(r.bottom + 8, window.innerHeight - h - 10);
     m.style.left = Math.max(10, left) + 'px';
     m.style.top = Math.max(10, top) + 'px';
@@ -498,7 +513,7 @@
     m.classList.remove('pop'); void m.offsetWidth; m.classList.add('pop');
     syncBrowser();
   }
-  const closeMenu = () => { $('menu').classList.add('hidden'); $('menu').innerHTML = ''; syncBrowser(); };
+  const closeMenu = () => { $('menu').classList.add('hidden'); $('menu').classList.remove('acct-menu'); $('menu').innerHTML = ''; syncBrowser(); };
   function modelMenuHtml() {
     const k = pick();
     const sel = S.menuAgent || k.account || S.profiles.find(ready)?.id;
@@ -603,6 +618,27 @@
     if (m.role === 'user') return `<div class="macts">${b(`data-copy-msg="${m.__i}"`, I.copy, 'Copy')}${x.busy ? '' : b(`data-edit-msg="${m.__i}"`, I.edit, 'Edit and send again')}${b(`data-branch="${m.__i}"`, I.branch, 'New chat from here')}</div>`;
     return `<div class="macts">${b(`data-copy-msg="${m.__i}"`, I.copy, 'Copy')}${isLastA && !x.busy ? b('data-retry', I.retry, 'Try again') : ''}${b(`data-branch="${m.__i + 1}"`, I.branch, 'New chat from here')}${isLastA && !x.busy ? `<button class="mact-txt" data-review type="button">${I.check2}<span>Second opinion</span></button>` : ''}</div>`;
   }
+  // Live checklist an agent keeps while it works (TodoWrite, Codex plan, or set_checklist).
+  function planHtml(plan, live) {
+    if (!plan?.length) return '';
+    const done = plan.filter((t) => t.status === 'done').length;
+    const mark = (t) => (t.status === 'done' ? `<span class="ck done">${I.tick}</span>` : t.status === 'doing' && live ? '<span class="ck doing"><i></i></span>' : '<span class="ck"></span>');
+    const body = `<ol class="plan-l">${plan.map((t) => `<li class="${t.status}">${mark(t)}<span>${esc(t.text)}</span></li>`).join('')}</ol>`;
+    if (live) return `<div class="plan live"><div class="plan-h"><b>Plan</b><span>${done} of ${plan.length} done</span></div>${body}</div>`;
+    return `<details class="plan"><summary><span class="ck done">${I.tick}</span><b>Plan</b><span>${done} of ${plan.length} done</span>${I.down}</summary>${body}</details>`;
+  }
+  // Cards: an agent is waiting for the user's click (allow a tool, answer a question, give access).
+  function cardHtml(c) {
+    const p = profile(c.agent);
+    const head = c.kind === 'approve' ? 'wants to' : c.kind === 'access' ? 'needs access' : 'asks';
+    const title = c.kind === 'approve' ? c.title : c.question;
+    return `<div class="acard-ask ${esc(c.kind)}" data-key="card${esc(c.id)}">
+      <div class="aa-h">${av(p, 'xs')}<span><b>${esc(nameFor(c.agent))}</b> ${head}</span></div>
+      <div class="aa-t">${esc(title)}</div>
+      ${c.detail ? `<div class="aa-d">${c.kind === 'approve' ? `<code>${esc(c.detail)}</code>` : esc(c.detail)}</div>` : ''}${c.sub ? `<div class="aa-s">${esc(c.sub)}</div>` : ''}
+      <div class="aa-b">${c.options.map((o, i) => `<button class="btn sm${i === 0 ? '' : ' ghost'}${/^(deny|no)$/i.test(o) ? ' quiet' : ''}" data-card="${esc(c.id)}" data-answer="${esc(o)}" type="button">${esc(o)}</button>`).join('')}</div>
+    </div>`;
+  }
   function threadHtml(x) {
     let html = '', prevUser = null;
     const all = x.messages || [];
@@ -629,7 +665,7 @@
           html += `<details class="cond${c.ok ? '' : ' changes'}" data-key="m${m.__i}"><summary>${I.flag}<span>${esc(m.text)}</span>${I.down}</summary><div class="cond-b"><h6>Plan</h6><div class="ai">${md(c.plan)}</div><h6>${esc(nameFor(c.agent))}</h6><div class="ai">${md(c.verdict)}</div></div></details>`;
           continue;
         }
-        html += (m.summary ? `<details class="note-sum" data-key="m${m.__i}"><summary class="note">${esc(m.text)} · see summary</summary><div class="ai sumbox">${md(m.summary)}</div></details>` : `<div class="note" data-key="m${m.__i}">${esc(m.text)}</div>`) + (st ? `<div class="msg">${st}</div>` : '');
+        html += (m.summary ? `<details class="note-sum" data-key="m${m.__i}"><summary class="note">${esc(m.text)} · see summary</summary><div class="ai sumbox">${md(m.summary)}</div></details>` : `<div class="note${m.card ? ' card-note' : ''}" data-key="m${m.__i}">${esc(m.text)}</div>`) + (st ? `<div class="msg">${st}</div>` : '');
         continue;
       }
       const p = profile(m.account || x.account);
@@ -648,15 +684,17 @@
       }
       const pics = m.images?.length ? `<div class="pics">${m.images.map((i) => `<img src="/media/${esc(i.id)}" alt="${esc(i.name)}" data-zoom="/media/${esc(i.id)}" loading="lazy" />`).join('')}</div>` : '';
       const mem = m.remembered?.length ? `<div class="memo">${I.brain}<span>Saved to team memory: ${m.remembered.map(esc).join(' · ')}</span></div>` : '';
-      html += `<div class="msg" data-key="m${m.__i}">${who}${steps}<div class="ai">${md(m.text)}</div>${pics}${m.steps?.length ? filesCard(m.steps) : ''}${mem}${msgActs(x, m, m === lastA)}</div>`;
+      html += `<div class="msg" data-key="m${m.__i}">${who}${m.plan ? planHtml(m.plan, false) : ''}${steps}<div class="ai">${md(m.text)}</div>${pics}${m.steps?.length ? filesCard(m.steps) : ''}${mem}${msgActs(x, m, m === lastA)}</div>`;
     }
     if (x.busy) {
       const p = profile(x.account);
       const steps = x.steps || [];
       const lastT = steps.length ? stepText(steps.at(-1)) : '';
       const head = `<b>${x.compacting ? 'Compacting' : x.partial ? 'Writing' : steps.length ? 'Working' : 'Thinking'}</b><span class="t">${x.busySince ? dur(Date.now() - x.busySince) : ''}</span>${lastT ? `<span class="cur">${esc(lastT)}</span>` : ''}`;
-      html += `<div class="msg live-msg" data-key="live"><div class="who">${av(p, 'sm', true)}<span class="wn" style="color:${colorOf(p)}">${esc(nameOf(p))}</span></div>
+      html += `<div class="msg live-msg" data-key="live"><div class="who">${av(p, 'sm')}<span class="wn" style="color:${colorOf(p)}">${esc(nameOf(p))}</span></div>
+        ${planHtml(x.plan, true)}
         ${steps.length ? stepsBlock('live:' + x.id, steps, head, true) : `<div class="live"><div class="now"><span class="spinner"></span>${head}</div></div>`}
+        ${(x.asks || []).map(cardHtml).join('')}
         ${x.partial ? `<div class="ai streaming">${md(x.partial)}<span class="caret"></span></div>` : ''}</div>`;
     }
     return html;
@@ -729,6 +767,12 @@
       return true;
     }
     if ((el = t('[data-copy-msg]'))) { const m = S.cur?.messages?.[Number(el.dataset.copyMsg)]; if (m) copyText(m.text || ''); return true; }
+    if ((el = t('[data-card]'))) {
+      const btns = el.closest('.acard-ask')?.querySelectorAll('button') || [];
+      btns.forEach((b) => { b.disabled = true; });
+      try { await api('/api/card/answer', { id: el.dataset.card, answer: el.dataset.answer }); toast(el.dataset.answer + '.'); } catch (e) { toast(e.message, true); }
+      fast(); return true;
+    }
     if (t('[data-retry]')) { try { const out = await api('/api/session/retry', { id: S.cur.id }); S.cur = { ...S.cur, ...out.session }; $('scroll') && ($('scroll').__stick = true); render(); fast(); } catch (e) { toast(e.message, true); } return true; }
     if ((el = t('[data-branch]'))) {
       try { const out = await api('/api/session/branch', { id: S.cur.id, upto: Number(el.dataset.branch) }); await loadSessions(); toast('New chat made from that point.'); go('chat', { curId: out.session.id }); } catch (e) { toast(e.message, true); }
@@ -1063,6 +1107,28 @@
     const at = u.resets_at ? new Date(u.resets_at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
     return `<div class="meter"><div class="mt"><span>${label}</span><span>${pc}% used${at ? ` · resets ${esc(at)}` : ''}</span></div><div class="track"><i style="width:${pc}%;--c:${c}"></i></div></div>`;
   }
+  // Usage: how much of each connected plan is left, on one page.
+  function usageBar(u) {
+    if (!u || u.percent == null) return '<span class="u-na">Not reported</span>';
+    const pc = Math.min(100, Math.max(0, u.percent || 0));
+    const at = u.resets_at ? new Date(u.resets_at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+    return `<div class="u-bar${pc >= 90 ? ' hot' : pc >= 70 ? ' warm' : ''}"><div class="u-track"><i style="width:${pc}%"></i></div><div class="u-num"><b>${pc}%</b>${at ? `<span>resets ${esc(at)}</span>` : ''}</div></div>`;
+  }
+  function renderUsage() {
+    $('stage').__mode = 'usage';
+    const list = orderedProfiles().filter((p) => p.signedIn || p.extra || p.provider === 'gemini');
+    const plans = list.filter((p) => !p.extra);
+    const keys = list.filter((p) => p.extra);
+    const kindOf = (p) => (p.extra ? (p.kind === 'web' ? 'Website' : p.kind === 'local' ? 'On this PC' : p.kind === 'api' || /(API key)/.test(p.label || '') ? 'API key' : 'Coding app') : p.provider === 'gemini' ? 'Google AI Pro' : 'Subscription');
+    const row = (p) => { const st = stateOf(p); return `<tr data-agent="${esc(p.id)}" class="click"><td><span class="u-who">${av(p, 'sm')}<span><b>${esc(nameOf(p))}</b><small>${esc(kindOf(p))}</small></span></span></td>
+      <td>${p.extra ? `<span class="u-na">${kindOf(p) === 'API key' ? 'Paid per use' : 'Not reported'}</span>` : usageBar(p.usage?.five_hour)}</td><td>${p.extra ? '<span class="u-na">—</span>' : usageBar(p.usage?.weekly)}</td><td class="u-st ${esc(st.cls)}">${esc(st.text)}</td></tr>`; };
+    put($('stage'), `<div class="page solid"><div class="col wide pg">
+      <header class="pg-top"><h1>Usage</h1><p>What each connected agent has left. Plans refill on their own; API keys are billed by the provider.</p></header>
+      ${plans.length ? `<table class="u-table"><thead><tr><th>Agent</th><th>5-hour limit</th><th>Weekly limit</th><th>Status</th></tr></thead><tbody>${plans.map(row).join('')}</tbody></table>` : '<p class="pg-empty">No agents signed in yet.</p>'}
+      ${keys.length ? `<h2 class="pg-h2">API keys and other agents</h2><table class="u-table"><thead><tr><th>Agent</th><th>5-hour limit</th><th>Weekly limit</th><th>Status</th></tr></thead><tbody>${keys.map(row).join('')}</tbody></table>` : ''}
+      <p class="pg-note">Claude and ChatGPT only report limits for some plans. Pictures made through ChatGPT use the ChatGPT allowance, not Codex.</p>
+    </div></div>`);
+  }
   // One status for every agent, used by the Agents table, the agent page and the summary bar.
   function agentStatus(p) {
     const st = stateOf(p);
@@ -1094,7 +1160,7 @@
       const u = p.usage?.five_hour?.percent;
       const acct = p.email || (p.extra ? p.site : PROV[p.provider] || '');
       return `<button class="ag-row" data-agent="${esc(p.id)}" data-drag-agent="${esc(p.id)}" draggable="true" type="button">
-        <span class="ag-who"><span class="ag-grip" title="Drag to reorder">${I.grip}</span>${av(p, '', busyOf(p.id))}<span class="ag-t"><b>${esc(nameOf(p))}</b><small>${esc(acct)}</small></span></span>
+        <span class="ag-who"><span class="ag-grip" title="Drag to reorder">${I.grip}</span>${av(p, '')}<span class="ag-t"><b>${esc(nameOf(p))}</b><small>${esc(acct)}</small></span></span>
         <span class="ag-kind">${esc(kindOf(p))}</span>
         <span class="ag-use">${u != null ? `<span class="ag-bar"><i style="width:${Math.min(100, Math.round(u))}%"></i></span><em>${Math.round(u)}%</em>` : '<em class="na">—</em>'}</span>
         <span class="ag-stc">${statusBadge(s)}</span>
@@ -1138,7 +1204,7 @@
     const extraNote = p.extra ? (p.kind === 'web' ? `Talks to ${p.site} in your Chrome. Be signed in there.` : p.kind === 'local' ? (p.signedIn ? 'Running on this PC.' : 'Start the app on this PC and load a model. AgentDock finds it by itself.') : p.kind === 'cli' ? (!p.installed ? 'Installing…' : p.needs_key ? (p.has_key ? 'Your key is saved on this PC.' : 'Paste a key below to start.') : '') : '') : '';
     put(stage, `<div class="page solid"><div class="agp">
       <header class="agp-head">
-        ${av(p, 'lg', busyOf(p.id))}
+        ${av(p, 'lg')}
         <div class="agp-id"><h1>${esc(nameOf(p))}</h1><div class="agp-sub"><span>${esc(PROV[p.provider] || p.label || p.provider)}</span>${p.email ? `<span>${esc(p.email)}</span>` : ''}${p.plan && !/_/.test(p.plan) ? `<span>${esc(p.plan)}</span>` : ''}${statusBadge(s)}</div></div>
         <div class="agp-act">${signBtn}${ready(p) ? `<button class="btn" data-chat-with="${esc(p.id)}" type="button">${I.plus}New chat</button>` : ''}</div>
       </header>
@@ -1243,12 +1309,12 @@
     const k = x || pick();
     const pp = profile(k.account);
     return `<div class="psec"><h5>Environment</h5>
-      <div class="erow${pp ? ' click' : ''}" ${pp ? `data-agent="${esc(pp.id)}"` : ''}>${pp ? av(pp, 'sm', busyOf(pp.id)) : P.bot}<span class="grow">${esc(pp ? nameOf(pp) : 'No agent picked')}</span><span class="val">${esc(pp ? stateOf(pp).text : '')}</span></div>
+      <div class="erow${pp ? ' click' : ''}" ${pp ? `data-agent="${esc(pp.id)}"` : ''}>${pp ? av(pp, 'sm') : P.bot}<span class="grow">${esc(pp ? nameOf(pp) : 'No agent picked')}</span><span class="val">${esc(pp ? stateOf(pp).text : '')}</span></div>
       <div class="erow click" data-menu="model">${P.chip}<span class="grow">Model</span><span class="val">${esc(modelLabel(pp?.provider, k.model) || 'Pick')}</span></div>
       <div class="erow">${P.brain}<span class="grow">Reasoning</span><span class="val">${esc(effortLabel(pp?.provider, k.effort) || '—')}</span></div>
       <div class="erow click" data-menu="project">${I.box}<span class="grow">Project</span><span class="val">${esc(projectById(k.project)?.name || 'None')}</span></div>
       ${WEB_OK(pp?.provider) ? `<div class="erow click" data-menu="model">${I.globe}<span class="grow">Mode</span><span class="val">${pp?.provider === 'codex' ? (k.mode === 'chat' ? 'ChatGPT' : 'Codex') : (k.mode === 'chat' ? 'Claude Chat' : 'Claude Code')}</span></div>` : ''}
-      <div class="erow click" data-menu="perm">${k.work ? I.bolt : I.lock}<span class="grow">Permissions</span><span class="val${k.work ? ' amber' : ''}">${k.work ? 'Bypass' : 'Restricted'}</span></div>
+      <div class="erow click" data-menu="perm">${k.work ? I.bolt : I.lock}<span class="grow">Permissions</span><span class="val${k.work ? ' amber' : ''}">${k.work ? 'Bypass' : 'Ask first'}</span></div>
     </div>`;
   }
   function ctxSection(x) {
@@ -1345,7 +1411,9 @@
   /* ---------- right panel: one window, tools along the top ---------- */
   const PTOOLS = [['details', 'Details', I.info], ['browser', 'Browser', I.globe], ['terminal', 'Terminal', I.term], ['files', 'Files', I.folder]];
   const DEVICES = [['fill', 'Fit panel', I.fill, 0, 0], ['laptop', 'Laptop 1280', I.laptop, 1280, 800], ['tablet', 'Tablet 820', I.tablet, 820, 1180], ['phone', 'Phone 390', I.phone, 390, 844]];
-  function panelWidth() { return Math.max(300, Math.min(window.innerWidth - 560, Number(store.get('pw', 360)) || 360)); }
+  // The Browser tab keeps its own, wider size (agents can set it); the other tabs share the normal size.
+  const pwKey = () => (S.ptool === 'browser' ? 'pwB' : 'pw');
+  function panelWidth() { const def = S.ptool === 'browser' ? Math.round(window.innerWidth * 0.5) : 360; return Math.max(300, Math.min(window.innerWidth - 420, Number(store.get(pwKey(), def)) || def)); }
   function renderPanel() {
     const open = store.get('panel', false);
     const panel = $('panel');
@@ -1361,7 +1429,8 @@
     }
     const tool = S.ptool;
     panel.dataset.tool = tool;
-    put($('ptools'), PTOOLS.map(([k, label, ic], i) => `<button class="ptool${k === tool ? ' on' : ''}" data-ptool="${k}" type="button" role="tab" aria-selected="${k === tool}" title="${label} (Ctrl ${i + 1})">${ic}</button>`).join('') + `<span class="pt-name">${(PTOOLS.find((t) => t[0] === tool) || PTOOLS[0])[1]}</span><span class="grow"></span><button class="ptool icon" data-panel-close type="button" title="Close panel (Ctrl J)">${I.x}</button>`);
+    panel.style.setProperty('--pw', panelWidth() + 'px');
+    put($('ptools'), PTOOLS.map(([k, label, ic], i) => `<button class="ptool${k === tool ? ' on' : ''}" data-ptool="${k}" type="button" role="tab" aria-selected="${k === tool}" aria-label="${label}" title="${label} (Ctrl ${i + 1})">${ic}</button>`).join(''));
     for (const [k] of PTOOLS) $('pt-' + k).classList.toggle('on', k === tool);
     if (tool === 'details') {
       const x = S.view === 'chat' ? S.cur : null;
@@ -1386,7 +1455,7 @@
     e.preventDefault();
     const panel = $('panel');
     panel.classList.add('sizing'); document.body.classList.add('col-resize');
-    const move = (ev) => { const w = Math.max(300, Math.min(window.innerWidth - 560, window.innerWidth - ev.clientX)); panel.style.setProperty('--pw', w + 'px'); store.set('pw', w); syncBrowser(); };
+    const move = (ev) => { const w = Math.max(300, Math.min(window.innerWidth - 420, window.innerWidth - ev.clientX)); panel.style.setProperty('--pw', w + 'px'); store.set(pwKey(), w); syncBrowser(); };
     const up = () => { panel.classList.remove('sizing'); document.body.classList.remove('col-resize'); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); renderPanel(); };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   });
@@ -1403,9 +1472,10 @@
         <button class="ab" data-br="forward" type="button" title="Forward"${b.canFwd ? '' : ' disabled'}>${I.right}</button>
         <button class="ab" data-br="reload" type="button" title="Reload">${b.loading ? I.x : I.reload}</button>
         <label class="url">${b.loading ? '<span class="tspin"></span>' : I.globe}<input id="br-url" value="${esc(b.url)}" spellcheck="false" autocomplete="off" aria-label="Address" /></label>
+        <button class="ab" data-br-ext type="button" title="Open in Chrome">${I.ext}</button>
         <button class="ab" data-br-menu type="button" title="Browser options">${I.more}</button>
       </div>
-      <div class="pv-picks">${pvPicks()}</div><div class="brview" id="brview"><div class="br-hint">${b.loading ? 'Loading…' : ''}</div></div>`);
+      ${S.br.agent ? `<div class="br-agent">${av(profile(S.br.agent), 'xs')}<span>${esc(nameFor(S.br.agent))} is showing you this page</span></div>` : ''}<div class="brview" id="brview"><div class="br-hint">${b.loading ? 'Loading…' : ''}</div></div>`);
     const u = $('br-url'); if (u && document.activeElement !== u) u.value = b.url;
   }
   let brShown = '';
@@ -1503,11 +1573,19 @@
   }
 
   /* ---------- Terminal tool: a real PowerShell, plus what the agent is running ---------- */
-  S.term = { id: null, seq: 0, lines: [], cwd: '', alive: false, hist: store.get('termHist', []), hi: -1, view: 'shell' };
+  // Terminal: several PowerShell tabs plus a read-only feed of the commands agents run. S.term is the tab in front.
+  const newTermTab = (n) => ({ id: null, seq: 0, lines: [], cwd: '', alive: false, hist: store.get('termHist', []), hi: -1, view: 'shell', n });
+  S.termTabs = [newTermTab(1)];
+  S.term = S.termTabs[0];
+  S.termFont = store.get('termFont', 13);
   async function termEnsure() {
     if (S.term.id && S.term.alive) return;
     const cwd = projFolders(projectById(pick().project))[0] || S.cur?.cwd || '';
-    try { const r = await api('/api/term/start', { cwd }); Object.assign(S.term, { id: r.id, seq: 0, lines: [], alive: true }); termPoll(); } catch (e) { toast(e.message, true); }
+    // One start at a time per tab, so opening the tab and typing fast never makes two shells.
+    const tb = S.term;
+    if (tb.starting) return tb.starting;
+    tb.starting = api('/api/term/start', { cwd }).then((r) => { Object.assign(tb, { id: r.id, seq: 0, lines: [], alive: true }); termPoll(); }).catch((e) => toast(e.message, true)).finally(() => { tb.starting = null; });
+    return tb.starting;
   }
   let termTimer = null;
   async function termPoll() {
@@ -1525,8 +1603,12 @@
     termTimer = setTimeout(termPoll, S.ptool === 'terminal' && store.get('panel', false) ? 350 : 2000);
   }
   function termHtml() {
-    return S.term.lines.map((l) => {
-      if (l.kind === 'prompt') return `<div class="tp">${esc(l.cwd || '')}&gt;</div>`;
+    // A command right after a prompt sits on the prompt line, like a real terminal.
+    const L = S.term.lines;
+    return L.map((l, i) => {
+      if (l.kind === 'prompt' && L[i + 1]?.kind === 'cmd') return `<div class="tx-pr"><span class="tx-ps">PS</span><span class="tp">${esc(l.cwd || '')}</span><span class="tx-car">❯</span><span class="tc">${esc(L[i + 1].text)}</span></div>`;
+      if (l.kind === 'cmd' && L[i - 1]?.kind === 'prompt') return '';
+      if (l.kind === 'prompt') return `<div class="tx-pr"><span class="tx-ps">PS</span><span class="tp">${esc(l.cwd || '')}</span><span class="tx-car">❯</span></div>`;
       if (l.kind === 'cmd') return `<div class="tc">${esc(l.text)}</div>`;
       const t = l.text.replace(/^\n/, '');
       return t ? `<span class="t-${l.kind}">${esc(t)}</span>` : '';
@@ -1544,19 +1626,27 @@
     const host = $('pt-terminal');
     if (!host.__built) {
       host.__built = true;
-      host.innerHTML = `<div class="termbar" id="term-bar"></div><div class="term" id="term-out" tabindex="0"></div><div class="term-in" id="term-in-row"><span class="tp" id="term-cwd"></span><input id="term-in" spellcheck="false" autocomplete="off" aria-label="Command" placeholder="Type a command and press Enter" /></div>`;
+      host.innerHTML = `<div class="tx-tabs" id="term-bar"></div><div class="tx-tools" id="term-tools"></div><div class="term" id="term-out" tabindex="0"></div><div class="term-in" id="term-in-row"><span class="tx-ps">PS</span><span class="tp" id="term-cwd"></span><span class="tx-car">❯</span><input id="term-in" spellcheck="false" autocomplete="off" aria-label="Command" placeholder="Type a command, Enter to run · ↑ ↓ history · Ctrl L clear" /></div>`;
     }
-    put($('term-bar'), `<div class="mseg sm"><button class="${S.term.view === 'shell' ? 'on' : ''}" data-term-view="shell" type="button">PowerShell</button><button class="${S.term.view === 'agent' ? 'on' : ''}" data-term-view="agent" type="button">Agent commands</button></div><span class="grow"></span>${S.term.view === 'shell' ? `<button class="ab" data-term-stop type="button" title="Stop what's running (Ctrl C)">${I.stop}</button><button class="ab" data-term-clear type="button" title="Clear">${I.trash}</button>` : ''}`);
-    $('term-in-row').classList.toggle('hidden', S.term.view !== 'shell');
-    if (S.term.view === 'shell') { termEnsure(); drawTerm(); } else put($('term-out'), agentFeed());
+    host.style.setProperty('--tf', S.termFont + 'px');
+    const agentOn = S.termAgent;
+    put($('term-bar'), S.termTabs.map((tb, i) => `<button class="tx-tab${!agentOn && tb === S.term ? ' on' : ''}" data-term-tab="${i}" type="button"><span class="tx-dot${tb.alive ? ' live' : ''}"></span>PowerShell${S.termTabs.length > 1 ? ' ' + tb.n : ''}${S.termTabs.length > 1 ? `<i data-term-close="${i}" title="Close">${I.x}</i>` : ''}</button>`).join('')
+      + `<button class="tx-add" data-term-new type="button" title="New terminal">${I.plus}</button><span class="grow"></span><button class="tx-tab agent${agentOn ? ' on' : ''}" data-term-agent type="button">Agent commands</button>`);
+    put($('term-tools'), agentOn ? `<span class="tx-path">Commands the agent in this chat runs, as they happen</span>`
+      : `<span class="tx-path" title="${esc(S.term.cwd || '')}">${I.folder}${esc(S.term.cwd || 'Starting…')}</span><span class="grow"></span>
+        <button class="ab" data-term-cd type="button" title="Go to the chat's project folder">${I.box}</button>
+        <button class="ab" data-term-font="-1" type="button" title="Smaller text">A−</button><button class="ab" data-term-font="1" type="button" title="Bigger text">A+</button>
+        <button class="ab" data-term-copy type="button" title="Copy everything">${I.copy}</button><button class="ab" data-term-clear type="button" title="Clear (Ctrl L)">${I.trash}</button><button class="ab" data-term-stop type="button" title="Stop what's running (Ctrl C)">${I.stop}</button>`);
+    $('term-in-row').classList.toggle('hidden', Boolean(agentOn));
+    if (!agentOn) { termEnsure(); drawTerm(); } else put($('term-out'), agentFeed());
   }
   function drawTerm() {
     const o = $('term-out');
-    if (!o || S.term.view !== 'shell') return;
+    if (!o || S.termAgent) return;
     const near = o.scrollHeight - o.scrollTop - o.clientHeight < 60;
     o.innerHTML = termHtml(); o.__h = null;
     if (near) o.scrollTop = o.scrollHeight;
-    const c = $('term-cwd'); if (c) c.textContent = (S.term.cwd || '') + '>';
+    const c = $('term-cwd'); if (c) c.textContent = S.term.cwd || '';
   }
   async function termSend(text) {
     await termEnsure();
@@ -1640,18 +1730,26 @@
       openMenu(el, `<div class="mh">Browser</div>
         <button class="mi" data-br-import type="button"><span class="ml"><b>Import from Chrome</b><small>Copies your sign-ins (cookies) and history, so sites know you. Passwords stay in Chrome.</small></span></button>
         <button class="mi" data-br-agents type="button"><span class="ml"><b>${S.hubSettings.agentBrowser === 'builtin' ? 'Agents use this browser' : 'Let agents use this browser'}</b><small>${S.hubSettings.agentBrowser === 'builtin' ? 'Switch back to your Chrome' : 'Faster than your Chrome, and they can test phone and tablet sizes'}</small></span></button>
-        <div class="sep"></div><button class="mi" data-br-ext type="button"><span class="ml"><b>Open this page in Chrome</b></span></button>`);
+        ${S.pv.ports.length ? `<div class="sep"></div><div class="mh">Running on this PC</div>${S.pv.ports.map((p) => `<button class="mi" data-pv-go="http://localhost:${p.port}/" type="button"><span class="ml"><b>${esc(p.title ? p.title.slice(0, 40) : 'localhost:' + p.port)}</b><small>localhost:${p.port}</small></span></button>`).join('')}` : ''}
+        <button class="mi" data-pv-scan type="button"><span class="ml"><b>Find sites running on this PC</b></span></button>`);
       syncBrowser();
       return true;
     }
     if (t('[data-br-import]')) { closeMenu(); importFromChrome(); return true; }
     if (t('[data-br-ext]')) { closeMenu(); openUrl(S.br.url); return true; }
     if (t('[data-pv-reload]')) { S.pv.n++; renderPreviewTool(); return true; }
-    if ((el = t('[data-pv-go]'))) { previewGo(el.dataset.pvGo); return true; }
+    if ((el = t('[data-pv-go]'))) { closeMenu(); if (NATIVE) goUrl(el.dataset.pvGo); else previewGo(el.dataset.pvGo); return true; }
     if ((el = t('[data-pv-proj]'))) { const p = projectById(el.dataset.pvProj); if (p) previewPath(projFolders(p)[0]); return true; }
-    if (t('[data-pv-scan]')) { loadPorts().then(renderBrowserTool); return true; }
+    if (t('[data-pv-scan]')) { closeMenu(); loadPorts().then(() => { renderBrowserTool(); toast(S.pv.ports.length ? `Found ${S.pv.ports.length} site${S.pv.ports.length > 1 ? 's' : ''}. They're in the ⋯ menu.` : 'No sites running on this PC.'); }); return true; }
     if (t('[data-pv-ext]')) { const u = S.pv.url; if (u) window.open(u.startsWith('/') ? location.origin + u : u, '_blank', 'noopener'); return true; }
-    if ((el = t('[data-term-view]'))) { S.term.view = el.dataset.termView; renderTermTool(); return true; }
+    if ((el = t('[data-term-view]'))) { S.termAgent = el.dataset.termView === 'agent'; renderTermTool(); return true; }
+    if ((el = t('[data-term-close]'))) { const i = Number(el.dataset.termClose); const tb = S.termTabs[i]; if (tb?.id) api('/api/term/stop', { id: tb.id }).catch(() => {}); S.termTabs.splice(i, 1); if (!S.termTabs.includes(S.term)) S.term = S.termTabs[Math.max(0, i - 1)]; renderTermTool(); termPoll(); return true; }
+    if ((el = t('[data-term-tab]'))) { S.termAgent = false; S.term = S.termTabs[Number(el.dataset.termTab)] || S.term; S.term.seq = S.term.seq || 0; renderTermTool(); termPoll(); setTimeout(() => $('term-in')?.focus(), 20); return true; }
+    if (t('[data-term-new]')) { const tb = newTermTab(Math.max(...S.termTabs.map((x) => x.n)) + 1); S.termTabs.push(tb); S.term = tb; S.termAgent = false; renderTermTool(); setTimeout(() => $('term-in')?.focus(), 20); return true; }
+    if (t('[data-term-agent]')) { S.termAgent = true; renderTermTool(); return true; }
+    if ((el = t('[data-term-font]'))) { S.termFont = Math.max(10, Math.min(20, S.termFont + Number(el.dataset.termFont))); store.set('termFont', S.termFont); renderTermTool(); return true; }
+    if (t('[data-term-copy]')) { copyText(S.term.lines.map((l) => (l.kind === 'prompt' ? 'PS ' + (l.cwd || '') + '> ' : l.text)).join('')); return true; }
+    if (t('[data-term-cd]')) { const f = projFolders(projectById(pick().project))[0] || S.cur?.cwd || ''; if (!f) { toast('This chat has no project folder.'); return true; } termSend(`Set-Location -LiteralPath '${f.replace(/'/g, "''")}'`); return true; }
     if (t('[data-term-stop]')) { if (S.term.id) api('/api/term/stop', { id: S.term.id, restart: true }).then(termPoll).catch(() => {}); return true; }
     if (t('[data-term-clear]')) { S.term.lines = []; drawTerm(); return true; }
     if (t('#term-out')) { if (!getSelection().toString()) $('term-in')?.focus(); return false; }
@@ -1666,9 +1764,10 @@
         S.term.hi = e.key === 'ArrowUp' ? (S.term.hi < 0 ? h.length - 1 : Math.max(0, S.term.hi - 1)) : (S.term.hi < 0 ? -1 : S.term.hi + 1);
         if (S.term.hi >= h.length) S.term.hi = -1;
         e.target.value = S.term.hi < 0 ? '' : h[S.term.hi];
+      } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); S.term.lines = []; drawTerm();
       } else if (e.key === 'c' && e.ctrlKey && !e.target.selectionEnd) { e.preventDefault(); api('/api/term/stop', { id: S.term.id, restart: true }).then(termPoll).catch(() => {}); }
     }
-    if (e.target.id === 'br-url' && e.key === 'Enter') { e.preventDefault(); goUrl(e.target.value); e.target.blur(); }
+    if (e.target.id === 'br-url' && e.key === 'Enter') { e.preventDefault(); S.br.agent = ''; goUrl(e.target.value); e.target.blur(); }
     if (e.target.id === 'pv-url' && e.key === 'Enter') { e.preventDefault(); previewGo(e.target.value); }
   });
   // Live picture of the picked tab while the Browser tab is showing.
@@ -1907,24 +2006,26 @@
       const last = [...list.map((x) => x.updated), ...gl.map((g) => g.updated)].sort().at(-1);
       return { n: list.length + gl.length, last, busy: list.some((x) => x.busy) || gl.some((g) => g.busy) };
     };
-    const card = (p) => {
+    // One clean row per project: name and notes on the left, the facts in columns, actions on the right.
+    const row = (p) => {
       const st = stats(p);
       const fs_ = projFolders(p);
       const cond = p.conductorOn && profile(p.conductor);
-      return `<div class="pj" data-key="pj${esc(p.id)}">
-        <div class="pj-top"><span class="pj-mark" style="--c:${projColor(p)}">${esc((p.name || '?')[0].toUpperCase())}</span>
-          <div class="pj-name"><b>${esc(p.name)}</b><small>${st.busy ? '<span class="stb working"><span class="tspin"></span>Working</span>' : st.last ? `Active ${esc(ago(st.last))}` : 'No chats yet'}</small></div>
-          <button class="icon-btn sm" data-pj-edit="${esc(p.id)}" type="button" title="Edit project">${I.more}</button></div>
-        ${p.notes ? `<p class="pj-notes">${esc(p.notes)}</p>` : '<p class="pj-notes dim">No notes. Add some so every agent starts with the right context.</p>'}
-        <div class="pj-folders">${fs_.length ? fs_.slice(0, 3).map((f) => `<span class="pj-f" title="${esc(f)}">${I.folder}${esc(shortPath(f))}</span>`).join('') + (fs_.length > 3 ? `<span class="pj-f more">+${fs_.length - 3}</span>` : '') : '<span class="pj-f dim">No folders</span>'}</div>
-        <div class="pj-meta"><span title="Team memory">${I.brain}${(p.memory || []).length} remembered</span>${cond ? `<span title="Conductor">${I.flag}${esc(nameOf(cond))} conducts</span>` : ''}</div>
-        <div class="pj-foot"><span>${st.n} chat${st.n === 1 ? '' : 's'}</span><button class="btn sm ghost" data-pj-files="${esc(p.id)}" type="button">${I.folder}Files</button><button class="btn sm ghost" data-pj-chat="${esc(p.id)}" type="button">${I.plus}New chat</button></div>
+      return `<div class="pjr" data-key="pj${esc(p.id)}" data-pj-edit="${esc(p.id)}">
+        <span class="pjr-dot" style="--c:${projColor(p)}"></span>
+        <span class="pjr-main"><b>${esc(p.name)}</b><span>${esc(p.notes ? p.notes.split('\n')[0] : 'No notes yet')}</span></span>
+        <span class="pjr-col" title="${esc(fs_.join('\n'))}">${fs_.length ? esc(shortPath(fs_[0])) + (fs_.length > 1 ? ` +${fs_.length - 1}` : '') : '—'}</span>
+        <span class="pjr-col num">${st.n || '—'}</span>
+        <span class="pjr-col">${st.busy ? '<span class="pjr-live">Working</span>' : st.last ? esc(ago(st.last)) : '—'}</span>
+        <span class="pjr-col">${(p.memory || []).length ? `${(p.memory || []).length} notes` : '—'}${cond ? ` · ${esc(nameOf(cond))} conducts` : ''}</span>
+        <span class="pjr-acts"><button class="btn sm ghost" data-pj-files="${esc(p.id)}" type="button">Files</button><button class="btn sm" data-pj-chat="${esc(p.id)}" type="button">New chat</button></span>
       </div>`;
     };
-    put($('stage'), `<div class="page solid"><div class="col wide">
-      <div class="pg-head"><div><h2>Projects</h2><p class="muted">Folders, notes and a shared memory every agent starts with, so nobody has to be told twice.</p></div>
-        <button class="btn" data-pj-new type="button">${I.plus}New project</button></div>
-      ${S.projects.length ? `<div class="pj-grid">${S.projects.map(card).join('')}</div>` : `<div class="pj-empty"><span class="pj-mark big" style="--c:#71717a">${I.box}</span><b>No projects yet</b><p>Make one for each app or job. Give it its folders and a few notes, then start chats inside it.</p><button class="btn" data-pj-new type="button">${I.plus}New project</button></div>`}
+    put($('stage'), `<div class="page solid"><div class="col wide pg">
+      <header class="pg-top row-top"><div><h1>Projects</h1><p>Each project gives agents its folders, your notes and a shared memory, so nobody has to be told twice.</p></div>
+        <button class="btn" data-pj-new type="button">${I.plus}New project</button></header>
+      ${S.projects.length ? `<div class="pjt"><div class="pjr head"><span class="pjr-dot" style="visibility:hidden"></span><span class="pjr-main">Project</span><span class="pjr-col">Folder</span><span class="pjr-col num">Chats</span><span class="pjr-col">Last active</span><span class="pjr-col">Memory</span><span class="pjr-acts"></span></div>${S.projects.map(row).join('')}</div>`
+        : `<div class="pg-blank"><h3>No projects yet</h3><p>Make one for each app or job. Give it its folders and a few notes, then start chats inside it.</p><button class="btn" data-pj-new type="button">${I.plus}New project</button></div>`}
     </div></div>`);
     renderProjSheet();
   }
@@ -1976,15 +2077,27 @@
     $('stage').__mode = 'scripts';
     if (!S.sched) { put($('stage'), `<div class="page solid"><div class="col wide">${skelHead()}${skelRows(6)}</div></div>`); loadSched().then(render); return; }
     const sc = S.sched.scripts;
-    put($('stage'), `<div class="page solid"><div class="col wide">
-      <div class="pg-head"><div><h2>Scripts</h2><p class="muted">Scripts you and your agents keep. Run one now, or send it to Schedules to run by itself.</p></div>
-        <div class="btns"><button class="btn ghost" data-sc-dir type="button">${I.folder}Add a folder</button><button class="btn" data-sc-new type="button">${I.plus}New script</button></div></div>
-      ${sc.length ? `<div class="list-card">${sc.map((s) => `<div class="sc-row" data-key="s${esc(s.path)}">${kindTag(s.kind)}<span class="grow"><b>${esc(s.name)}</b><small>${esc(s.about || shortPath(s.dir))}</small></span><small class="muted">${esc(ago(s.modified))}</small>
-          ${s.schedules ? `<span class="pill">${s.schedules} schedule${s.schedules > 1 ? 's' : ''}</span>` : ''}
-          <button class="btn sm ghost" data-sc-view="${esc(s.path)}" type="button">${I.code}View</button><button class="btn sm ghost" data-sc-sched="${esc(s.path)}" type="button">${I.clock}Schedule</button><button class="btn sm" data-sc-run="${esc(s.path)}" type="button">${I.play}Run</button></div>`).join('')}</div>`
-        : `<div class="pj-empty"><span class="pj-mark big" style="--c:#71717a">${I.code}</span><b>No scripts yet</b><p>Put .ps1, .bat, .js or .py files in ${esc(shortPath(S.sched.home))}, add a folder you already use, or ask an agent to write one there.</p></div>`}
-      <div class="sc-dirs muted sm">Looking in: ${S.sched.dirs.map((d) => `<span class="pj-f" title="${esc(d)}">${I.folder}${esc(shortPath(d))}${d !== S.sched.home ? `<button data-sc-undir="${esc(d)}" type="button" title="Stop looking here">${I.x}</button>` : ''}</span>`).join('')}</div>
-      ${S.sched.runs.some((r) => r.kind === 'script') ? `<h3 class="sub-h">Recent runs</h3><div class="list-card">${S.sched.runs.filter((r) => r.kind === 'script').slice(0, 12).map(runRow).join('')}</div>` : ''}
+    if (!sc.some((x) => x.path === S.scSel)) S.scSel = sc[0]?.path || '';
+    const cur = sc.find((x) => x.path === S.scSel);
+    const runs = cur ? S.sched.runs.filter((r) => r.kind === 'script' && r.name === cur.name).slice(0, 8) : [];
+    const live = runs.find((r) => !r.ended);
+    const kindName = { ps1: 'PowerShell', bat: 'Batch', cmd: 'Batch', js: 'Node.js', mjs: 'Node.js', cjs: 'Node.js', py: 'Python', sh: 'Bash' };
+    const list = sc.map((x) => `<button class="sc-item${x.path === S.scSel ? ' on' : ''}" data-sc-pick="${esc(x.path)}" data-key="s${esc(x.path)}" type="button">
+        <span class="sc-ext">${esc(x.kind)}</span><span class="sc-it"><b>${esc(x.name.replace(/\.[^.]+$/, ''))}</b><small>${esc(x.about || 'No description')}</small></span>${x.schedules ? `<span class="sc-sch" title="Scheduled">${I.clock}</span>` : ''}</button>`).join('');
+    const detail = !cur ? `<div class="sc-none"><h3>No scripts yet</h3><p>Put .ps1, .bat, .js, .py or .sh files in ${esc(shortPath(S.sched.home))}, add a folder you already use, or ask an agent to save one here.</p></div>` : `
+      <div class="sc-d-head"><div><h2>${esc(cur.name)}</h2><p>${esc(cur.about || 'No description. Add a comment on the first line to describe it.')}</p></div>
+        <div class="sc-d-acts"><button class="btn ghost" data-sc-view="${esc(cur.path)}" type="button">${I.code}Open</button><button class="btn ghost" data-sc-sched="${esc(cur.path)}" type="button">${I.clock}Schedule</button>${live ? `<button class="btn ghost" data-run-stop="${esc(live.id)}" type="button">Stop</button>` : `<button class="btn" data-sc-run="${esc(cur.path)}" type="button">${I.play}Run now</button>`}</div></div>
+      ${cur.notes?.length ? `<ul class="sc-notes">${cur.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+      <dl class="sc-facts"><div><dt>Type</dt><dd>${esc(kindName[cur.kind] || cur.kind.toUpperCase())}</dd></div><div><dt>Changed</dt><dd>${esc(ago(cur.modified))}</dd></div><div><dt>Schedules</dt><dd>${cur.schedules || 'None'}</dd></div><div class="wide"><dt>File</dt><dd title="${esc(cur.path)}">${esc(shortPath(cur.path))}</dd></div></dl>
+      <h3 class="sc-h3">Runs</h3>
+      ${runs.length ? `<div class="sc-runs">${runs.map(runRow).join('')}</div>` : '<p class="sc-empty">Not run yet.</p>'}`;
+    put($('stage'), `<div class="page solid"><div class="col wide pg">
+      <header class="pg-top row-top"><div><h1>Scripts <span class="beta">Beta</span></h1><p>Small programs that do a job on this PC. Run one now, put it on a schedule, or let an agent save new ones here.</p></div>
+        <div class="btns"><button class="btn ghost" data-sc-dir type="button">${I.folder}Add a folder</button><button class="btn" data-sc-new type="button">${I.plus}New script</button></div></header>
+      <div class="beta-line">Scripts is in beta. Agents can save their scripts in ${esc(shortPath(S.sched.home))} so you can run or schedule them here.</div>
+      <div class="sc-split"><nav class="sc-list">${list || '<p class="sc-empty">Nothing here yet.</p>'}
+        <div class="sc-dirs">${S.sched.dirs.map((d) => `<span title="${esc(d)}">${I.folder}${esc(shortPath(d))}${d !== S.sched.home ? `<button data-sc-undir="${esc(d)}" type="button" title="Stop looking here">${I.x}</button>` : ''}</span>`).join('')}</div></nav>
+        <section class="sc-detail">${detail}</section></div>
     </div></div>`);
     renderSchedSheet();
   }
@@ -2047,7 +2160,8 @@
     }
     if (t('[data-sc-dir]')) { const f = await pickFolder(''); if (f) { try { after(await api('/api/scripts/dirs', { dirs: [...S.sched.dirs.filter((d) => d !== S.sched.home), f] })); } catch (e) { toast(e.message, true); } } return true; }
     if ((el = t('[data-sc-undir]'))) { try { after(await api('/api/scripts/dirs', { dirs: S.sched.dirs.filter((d) => d !== S.sched.home && d !== el.dataset.scUndir) })); } catch (e) { toast(e.message, true); } return true; }
-    if ((el = t('[data-sc-run]'))) { try { after(await api('/api/scripts/run', { path: el.dataset.scRun })); toast('Running. See Recent runs.'); pollRuns(); } catch (e) { toast(e.message, true); } return true; }
+    if ((el = t('[data-sc-pick]'))) { S.scSel = el.dataset.scPick; render(); return true; }
+    if ((el = t('[data-sc-run]'))) { try { after(await api('/api/scripts/run', { path: el.dataset.scRun })); toast('Running.'); pollRuns(); } catch (e) { toast(e.message, true); } return true; }
     if ((el = t('[data-sc-view]'))) { viewScript(el.dataset.scView); return true; }
     if ((el = t('[data-sc-sched]'))) { S.schEdit = newSchedule('script', { name: el.dataset.scSched.split('\\').pop() }); S.schEdit.target.path = el.dataset.scSched; renderSchedSheet(); return true; }
     if ((el = t('[data-run-out]'))) { S.runOpen = S.runOpen === el.dataset.runOut ? null : el.dataset.runOut; render(); return true; }
@@ -2103,36 +2217,46 @@
     $('stage').__mode = 'github';
     if (!S.gh) { put($('stage'), `<div class="page solid"><div class="col wide">${skelHead()}${skelRows(5)}</div></div>`); loadGh(); loadGit(); return; }
     const g = S.gh;
-    let account;
-    if (!g.installed) account = `<div class="gh-card"><div class="gh-ic">${I.branch}</div><div class="grow"><b>Connect GitHub</b><p class="muted">AgentDock uses GitHub's own free command line tool to sign in safely. It isn't installed yet.</p></div><button class="btn" data-gh-install type="button">Install it</button></div>`;
-    else if (!g.signedIn) account = `<div class="gh-card"><div class="gh-ic">${I.branch}</div><div class="grow"><b>Sign in to GitHub</b><p class="muted">${g.pending ? `Enter this code on the GitHub page that opened: <b class="gh-code">${esc(g.pending.code)}</b>` : 'Opens GitHub in your browser. Agents can then clone, commit and push your repos.'}</p></div>${g.pending ? `<button class="btn ghost" data-gh-copy="${esc(g.pending.code)}" type="button">${I.copy}Copy code</button><button class="btn ghost" data-gh-refresh type="button">I've done it</button>` : '<button class="btn" data-gh-login type="button">Sign in</button>'}</div>`;
-    else account = `<div class="gh-card">${g.avatar ? `<img class="gh-av" src="${esc(g.avatar)}" alt="" />` : `<div class="gh-ic">${I.branch}</div>`}<div class="grow"><b>${esc(g.name || g.login)}</b><p class="muted">Signed in as ${esc(g.login)}. Agents with Bypass permissions can push to your repos.</p></div><button class="btn ghost" data-gh-logout type="button">Sign out</button></div>`;
+    // Three steps, one at a time: get the GitHub tool, sign in, then pick repos.
+    const step = !g.installed ? 1 : !g.signedIn ? 2 : 3;
+    const steps = ['Get GitHub tool', 'Sign in', 'Pick repos'].map((l, i) => `<li class="${i + 1 < step ? 'done' : i + 1 === step ? 'now' : ''}"><span>${i + 1 < step ? I.tick : i + 1}</span>${l}</li>`).join('');
+    let connect = '';
+    if (step === 1) connect = `<div class="gh-step"><h3>Connect GitHub</h3><p>AgentDock signs in with GitHub's own free tool, so your password never touches the app. It isn't on this PC yet.</p>
+      ${g.installing ? '<div class="gh-wait"><span class="spinner"></span>Installing… Windows may ask you to allow it.</div>' : `<button class="btn" data-gh-install type="button">Install and connect</button>${g.installError ? `<p class="gh-err">${esc(g.installError)}</p>` : ''}`}</div>`;
+    else if (step === 2) connect = `<div class="gh-step"><h3>Sign in to GitHub</h3>${g.pending ? `<p>GitHub is open in your browser. Type this code there, then press Authorize:</p><div class="gh-code-row"><span class="gh-code">${esc(g.pending.code)}</span><button class="btn ghost" data-gh-copy="${esc(g.pending.code)}" type="button">${I.copy}Copy</button><button class="btn ghost" data-url="${esc(g.pending.url)}" type="button">${I.ext}Open GitHub</button></div><div class="gh-wait"><span class="spinner"></span>Waiting for GitHub…</div>`
+      : `<p>Opens GitHub in your browser with a one-time code. After that, agents can clone, commit and push your repos.</p><button class="btn" data-gh-login type="button">Sign in with GitHub</button>`}</div>`;
     const projRows = S.projects.filter((p) => projFolders(p).length).map((p) => {
       const st = S.git?.[p.id];
-      if (!st) return `<div class="git-row" data-key="g${esc(p.id)}"><span class="pj-mark sm" style="--c:${projColor(p)}">${esc(p.name[0].toUpperCase())}</span><span class="grow"><b>${esc(p.name)}</b><small>Checking…</small></span></div>`;
-      if (!st.repo) return `<div class="git-row dim" data-key="g${esc(p.id)}"><span class="pj-mark sm" style="--c:${projColor(p)}">${esc(p.name[0].toUpperCase())}</span><span class="grow"><b>${esc(p.name)}</b><small>Not a Git repo</small></span></div>`;
-      const n = st.changes.length;
-      return `<div class="git-row" data-key="g${esc(p.id)}"><span class="pj-mark sm" style="--c:${projColor(p)}">${esc(p.name[0].toUpperCase())}</span><span class="grow"><b>${esc(p.name)}</b><small>${I.branch}${esc(st.branch)}${st.ahead ? ` · ${st.ahead} to push` : ''}${st.behind ? ` · ${st.behind} to pull` : ''}${n ? ` · ${n} changed file${n > 1 ? 's' : ''}` : ' · up to date'}</small></span>
-        ${st.remote ? `<button class="btn sm ghost" data-url="${esc(st.remote)}" type="button">${I.ext}GitHub</button>` : ''}${st.behind ? `<button class="btn sm ghost" data-git-pull="${esc(p.id)}" type="button">Pull</button>` : ''}${n || st.ahead ? `<button class="btn sm" data-git-commit="${esc(p.id)}" type="button">${n ? 'Commit and push' : 'Push'}</button>` : ''}</div>`;
+      const state = !st ? 'Checking…' : !st.repo ? 'Not a Git folder' : `${esc(st.branch)}${st.ahead ? ` · ${st.ahead} to push` : ''}${st.behind ? ` · ${st.behind} to pull` : ''}${st.changes.length ? ` · ${st.changes.length} changed` : ' · up to date'}`;
+      const n = st?.changes?.length || 0;
+      return `<div class="gr${st && !st.repo ? ' dim' : ''}" data-key="g${esc(p.id)}"><span class="pjr-dot" style="--c:${projColor(p)}"></span><span class="gr-main"><b>${esc(p.name)}</b><span>${state}</span></span>
+        <span class="gr-acts">${st?.remote ? `<button class="btn sm ghost" data-url="${esc(st.remote)}" type="button">View</button>` : ''}${st?.behind ? `<button class="btn sm ghost" data-git-pull="${esc(p.id)}" type="button">Pull</button>` : ''}${st?.repo && (n || st.ahead) ? `<button class="btn sm" data-git-commit="${esc(p.id)}" type="button">${n ? 'Commit and push' : 'Push'}</button>` : ''}</span></div>`;
     }).join('');
     const q = (S.ghQ || '').toLowerCase();
     const repos = (S.ghRepos || []).filter((r) => !q || (r.nameWithOwner + ' ' + (r.description || '')).toLowerCase().includes(q));
-    put($('stage'), `<div class="page solid"><div class="col wide">
-      <div class="pg-head"><div><h2>GitHub</h2><p class="muted">Your repos and the state of each project.</p></div></div>
-      ${account}
-      ${projRows ? `<h3 class="sub-h">Projects</h3><div class="list-card">${projRows}</div>` : ''}
-      ${g.signedIn ? `<h3 class="sub-h">Your repos<span class="grow"></span><label class="psearch sm">${I.search}<input id="gh-q" value="${esc(S.ghQ || '')}" placeholder="Search repos" autocomplete="off" /></label></h3>
-        <div class="list-card">${S.ghRepos ? repos.slice(0, 60).map((r) => `<div class="repo-row" data-key="r${esc(r.nameWithOwner)}"><span class="grow"><b>${esc(r.nameWithOwner)}</b>${r.isPrivate ? '<span class="pill">Private</span>' : ''}<small>${esc(r.description || r.primaryLanguage?.name || '')}</small></span><small class="muted">${esc(ago(r.updatedAt))}</small>${S.projects.some((p) => (p.notes || '').includes('github.com/' + r.nameWithOwner)) ? '<span class="pill ok">Project</span>' : `<button class="btn sm ghost" data-gh-clone="${esc(r.nameWithOwner)}" type="button">${I.download}Clone as project</button>`}</div>`).join('') || '<p class="muted" style="padding:14px">No repos match.</p>' : skelRows(4)}</div>` : ''}
+    const repoRow = (r) => { const has = S.projects.some((p) => (p.notes || '').includes('github.com/' + r.nameWithOwner));
+      return `<div class="gr" data-key="r${esc(r.nameWithOwner)}"><span class="gr-main"><b>${esc(r.nameWithOwner)}${r.isPrivate ? '<em class="gr-priv">Private</em>' : ''}</b><span>${esc(r.description || r.primaryLanguage?.name || 'No description')} · updated ${esc(ago(r.updatedAt))}</span></span>
+        <span class="gr-acts">${has ? '<span class="gr-ok">In AgentDock</span>' : `<button class="btn sm ghost" data-gh-clone="${esc(r.nameWithOwner)}" type="button">Add to AgentDock</button>`}</span></div>`; };
+    put($('stage'), `<div class="page solid"><div class="col wide pg">
+      <header class="pg-top row-top"><div><h1>GitHub</h1><p>Connect once, then add your repos as projects so agents can work in them and push their changes.</p></div>
+        ${g.signedIn ? `<div class="gh-me">${g.avatar ? `<img src="${esc(g.avatar)}" alt="" />` : ''}<span><b>${esc(g.login)}</b><button class="link" data-gh-logout type="button">Sign out</button></span></div>` : ''}</header>
+      ${step < 3 ? `<ol class="gh-steps">${steps}</ol>${connect}` : ''}
+      ${projRows ? `<h2 class="pg-h2">Your projects</h2><div class="gt">${projRows}</div>` : ''}
+      ${g.signedIn ? `<div class="pg-h2 with-tools"><h2>Your repos</h2><label class="psearch sm">${I.search}<input id="gh-q" value="${esc(S.ghQ || '')}" placeholder="Search repos" autocomplete="off" /></label></div>
+        <p class="pg-sub">Add to AgentDock copies the repo to a folder you pick and makes it a project.</p>
+        <div class="gt">${S.ghRepos ? repos.slice(0, 80).map(repoRow).join('') || '<p class="pg-empty">No repos match.</p>' : skelRows(4)}</div>` : ''}
     </div></div>`);
+    // While signing in or installing, check every few seconds so the page moves on by itself.
+    clearTimeout(S.ghPoll);
+    if (S.view === 'github' && (g.pending || g.installing)) S.ghPoll = setTimeout(async () => { const before = S.gh; try { S.gh = (await api('/api/github/status')).github; } catch {} if (S.gh?.signedIn && !before?.signedIn) { S.ghRepos = null; toast('GitHub connected.'); loadGh(); } if (S.gh?.installed && !before?.installed) toast('Installed. Now sign in.'); if (S.view === 'github') render(); }, 3000);
   }
   async function githubClick(t) {
     let el;
     if (t('[data-gh-install]')) {
-      if (!(await ask('Install GitHub CLI?', 'This runs Windows Package Manager to install GitHub\'s official free tool (about 30 MB). A Windows prompt may ask you to allow it.', 'Install'))) return true;
-      try { await api('/api/term/start', {}).then((r) => { S.term.id = r.id; S.term.alive = true; S.term.lines = []; S.term.seq = 0; return api('/api/term/write', { id: r.id, text: 'winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements' }); }); S.term.view = 'shell'; setTool('terminal'); termPoll(); toast('Installing in the Terminal. Press "I\'ve done it" when it finishes.'); S.gh = { installed: false, installing: true }; } catch (e) { toast(e.message, true); }
+      try { await api('/api/github/install', {}); S.gh = { installed: false, installing: true }; render(); } catch (e) { toast(e.message, true); }
       return true;
     }
-    if (t('[data-gh-login]')) { try { const r = await api('/api/github/login', {}); openUrl(r.url); S.gh = { ...S.gh, pending: r }; render(); copyText(r.code); } catch (e) { toast(e.message, true); } return true; }
+    if (t('[data-gh-login]')) { try { const r = await api('/api/github/login', {}); copyText(r.code); openUrl(r.url); S.gh = { ...S.gh, pending: r }; toast('Code copied. Paste it on the GitHub page.'); render(); } catch (e) { toast(e.message, true); } return true; }
     if ((el = t('[data-gh-copy]'))) { copyText(el.dataset.ghCopy); return true; }
     if (t('[data-gh-refresh]')) { S.gh = null; S.ghRepos = null; render(); return true; }
     if (t('[data-gh-logout]')) { if (!(await ask('Sign out of GitHub?', 'Agents won\'t be able to push until you sign in again.', 'Sign out'))) return true; try { S.gh = (await api('/api/github/logout', {})).github; S.ghRepos = null; } catch (e) { toast(e.message, true); } render(); return true; }
@@ -2168,7 +2292,7 @@
     });
   }
   /* ---------- Ctrl K: search everything ---------- */
-  const APP_VERSION = '1.4';
+  const APP_VERSION = '1.5';
   S.cmd = { q: '', i: 0, hits: [], msgHits: [], timer: null };
   function cmdActions() {
     return [
@@ -2338,6 +2462,25 @@
   /* ---------- chat rows: pin, folders, more menu, drag into folders ---------- */
   async function rowClick(t, e) {
     let el;
+    if ((el = t('[data-sel]'))) { e.stopPropagation(); e.preventDefault?.(); const id = el.dataset.sel; if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(id); renderSide(); return true; }
+    if (t('[data-sel-clear]')) { S.sel.clear(); renderSide(); return true; }
+    if (t('[data-sel-all]')) { for (const it of sideItems()) S.sel.add(it.id); renderSide(); return true; }
+    if ((el = t('[data-bulk]'))) {
+      const ids = [...S.sel];
+      const chats = ids.filter((id) => S.sessions.some((x) => x.id === id));
+      const groups = ids.filter((id) => S.groups.some((g) => g.id === id));
+      if (el.dataset.bulk === 'del') {
+        if (!(await ask(`Delete ${ids.length} chat${ids.length > 1 ? 's' : ''}?`, 'They will be gone for good.', 'Delete'))) return true;
+        for (const id of chats) await api('/api/session/delete', { id }).catch(() => {});
+        for (const id of groups) await api('/api/groups/delete', { id }).catch(() => {});
+        if (ids.includes(S.curId)) { S.curId = null; S.cur = null; store.set('cur', null); }
+        toast(`Deleted ${ids.length}.`);
+      } else {
+        for (const id of chats) await api('/api/session/archive', { id, archived: !S.showArchived }).catch(() => {});
+        toast(`${S.showArchived ? 'Moved back' : 'Archived'} ${chats.length}${groups.length ? ` (group chats can't be archived)` : ''}.`);
+      }
+      S.sel.clear(); await loadSessions(); await loadGroups(); render(); return true;
+    }
     if ((el = t('[data-stab]'))) { S.sideTab = el.dataset.stab; store.set('sideTab', S.sideTab); renderSide(); if (S.sideTab === 'chats') setTimeout(() => $('search')?.focus(), 30); return true; }
     if (t('[data-new-chat]')) { go('chat', { curId: null }); return true; }
     if ((el = t('[data-pin]'))) { e.stopPropagation(); const id = el.dataset.pin; const pins = UI().pins || []; await saveUi({ pins: pins.includes(id) ? pins.filter((x) => x !== id) : [id, ...pins] }); renderSide(); return true; }
@@ -2552,6 +2695,7 @@
     else if (S.view === 'scripts') html = `<span class="bt">Scripts</span>`;
     else if (S.view === 'schedules') html = `<span class="bt">Schedules</span>`;
     else if (S.view === 'github') html = `<span class="bt">GitHub</span>`;
+    else if (S.view === 'usage') html = `<span class="bt">Usage</span>`;
     if (S.view === 'chat' && S.cur) html += `<button class="link-btn bar-more" data-chat-menu type="button" title="Chat options">${I.more}</button>`;
     put($('bar-title'), html);
   }
@@ -2571,8 +2715,12 @@
     else if (S.view === 'scripts') renderScripts();
     else if (S.view === 'schedules') renderSchedules();
     else if (S.view === 'github') renderGithub();
+    else if (S.view === 'usage') renderUsage();
     else renderChat();
     renderPanel();
+    // Cards from agents that aren't in an open chat (group chats, schedules) float bottom right.
+    const dock = $('card-dock');
+    if (dock) put(dock, (S.globalCards || []).map(cardHtml).join(''));
   }
 
   function fitInput() {
@@ -2590,6 +2738,18 @@
       S.chrome = d.chrome || {};
       S.chromeUsers = d.chrome_users || [];
       S.tabs = d.tabs || [];
+      S.globalCards = d.cards || [];
+      // An agent asked to show the user a page: open the Browser tab at the width it picked.
+      const ur = d.ui_req;
+      if (ur && ur.op === 'browser' && ur.seq !== store.get('uiSeq', 0)) {
+        store.set('uiSeq', ur.seq);
+        if (Date.now() - ur.time < 120000) {
+          if (ur.width) store.set('pwB', Math.round(window.innerWidth * ur.width / 100));
+          S.br.agent = ur.agent || '';
+          setTool('browser');
+          if (NATIVE) goUrl(ur.url); else previewGo(ur.url);
+        }
+      }
       S.hubDown = false;
     } catch { S.hubDown = true; }
   }
@@ -2676,6 +2836,17 @@
     } catch (e) { toast(e.message, true); }
   }
 
+  // Right-click a chat: same menu as its ⋯ button, opened where the mouse is.
+  document.addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('#chat-list .row, #side-live .row, #chat-list .fold-h');
+    if (!row) return;
+    const btn = row.querySelector('[data-rowmenu]');
+    if (!btn) return;
+    e.preventDefault();
+    closeMenu();
+    const fake = { below: true, dataset: btn.dataset, getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY + 4, bottom: e.clientY + 4, width: 0, height: 0 }) };
+    rowClick((sel) => (sel === '[data-rowmenu]' ? fake : null), { stopPropagation() {} });
+  });
   document.addEventListener('click', async (e) => {
     const t = (sel) => e.target.closest(sel);
     let el;
@@ -2739,7 +2910,7 @@
       return render();
     }
     if ((el = t('#menu [data-gm]'))) { await groupMenuAction(el); return; }
-    if (t('#menu')) return;
+    if (t('#menu') && !t('[data-acct]')) return;
     if ((el = t('[data-menu="perm"]'))) {
       if (!$('menu').classList.contains('hidden') && $('menu').__anchor === el) return closeMenu();
       $('menu').classList.remove('hidden');
@@ -2803,7 +2974,7 @@
     }
     if (t('[data-pj-new]')) { S.projTab = 'setup'; S.projEdit = { name: '', folders: [], notes: '', color: 'blue' }; return render(); }
     if (t('[data-pj-cancel]')) { S.projEdit = null; return render(); }
-    if ((el = t('[data-pj-edit]'))) { const p = projectById(el.dataset.pjEdit); S.projTab = 'setup'; S.projEdit = { ...p, folders: [...projFolders(p)] }; return render(); }
+    if ((el = t('[data-pj-edit]')) && !t('[data-pj-chat], [data-pj-files]')) { const p = projectById(el.dataset.pjEdit); S.projTab = 'setup'; S.projEdit = { ...p, folders: [...projFolders(p)] }; return render(); }
     if ((el = t('[data-pj-color]'))) { keepProjFields(); S.projEdit.color = el.dataset.pjColor; return renderProjSheet(); }
     if (t('[data-pj-addf]')) { keepProjFields(); const f = await pickFolder(S.projEdit.folders.at(-1) || ''); if (f && !S.projEdit.folders.includes(f)) S.projEdit.folders.push(f); return renderProjSheet(); }
     if ((el = t('[data-pj-rmf]'))) { keepProjFields(); S.projEdit.folders.splice(Number(el.dataset.pjRmf), 1); return renderProjSheet(); }
@@ -2873,18 +3044,22 @@
       if (!$('menu').classList.contains('hidden') && $('menu').__anchor === el) return closeMenu();
       const linked = S.chrome?.connected;
       $('menu').classList.remove('hidden');
-      openMenu(el, `<div class="acct-head"><span class="acct-pic"><img src="/desktop/kapyari-mark.png?v=10" alt="" /></span><span class="acct-txt"><b>Kapyari Labs</b><small>AgentDock ${APP_VERSION}</small></span></div><div class="sep"></div>
-        <button class="mi" data-acct="settings" type="button"><span class="ml"><b>Settings</b></span><kbd>Ctrl ,</kbd></button>
-        <button class="mi" data-acct="plugins" type="button"><span class="ml"><b>Plugins</b></span></button>
-        <button class="mi" data-acct="add" type="button"><span class="ml"><b>Add an agent</b></span></button>
-        <button class="mi" data-acct="chrome" type="button"><span class="ml"><b>${linked ? 'Chrome linked' : 'Link Chrome'}</b><small>${linked ? `${S.tabs.length} tabs open` : 'Lets agents use your Chrome'}</small></span></button>
+      openMenu(el, `<div class="am-who">AgentDock ${APP_VERSION}</div>
+        <button class="am-i" data-acct="usage" type="button">${I.gauge}<span>Usage</span></button>
+        <button class="am-i" data-acct="settings" type="button">${I.gear}<span>Settings</span><kbd>Ctrl ,</kbd></button>
+        <button class="am-i" data-acct="agents" type="button">${I.user}<span>Agents</span></button>
+        <button class="am-i" data-acct="plugins" type="button">${I.plug}<span>Plugins</span></button>
         <div class="sep"></div>
-        <button class="mi" data-acct="export" type="button"><span class="ml"><b>Save all chats</b></span></button>`);
+        <button class="am-i" data-acct="chrome" type="button">${I.globe}<span>${linked ? 'Chrome linked' : 'Link Chrome'}</span>${linked ? `<kbd>${S.tabs.length} tabs</kbd>` : ''}</button>
+        <button class="am-i" data-acct="export" type="button">${I.download}<span>Save all chats</span></button>`);
+      $('menu').classList.add('acct-menu');
       return;
     }
     if ((el = t('[data-acct]'))) {
       const k = el.dataset.acct; closeMenu();
       if (k === 'settings') return go('settings');
+      if (k === 'usage') return go('usage');
+      if (k === 'agents') return go('agents');
       if (k === 'plugins') { S.plugins = null; return go('plugins'); }
       if (k === 'add') return go('add');
       if (k === 'export') return exportChats();

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { exec, execSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { listExtras, removeExtra, extraModels, runExtra } from './extra-agents.mjs';
+import { listExtras, removeExtra, extraModels, runExtra, setReuseFinders } from './extra-agents.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const profilesRoot = path.join(root, 'profiles');
@@ -61,6 +61,7 @@ export function getAgentColor(id) {
   return { ...pick, short: pref?.name || String(id).replace(/-/g, ' ') };
 }
 
+setTimeout(() => setReuseFinders({ claude: () => findClaudeExe(), codex: () => findCodexExe() }), 0);
 function findClaudeExe() {
   const base = path.join(
     process.env.LOCALAPPDATA || '',
@@ -737,6 +738,7 @@ function runProc(exe, args, { cwd, env, stdin = null, timeoutMs = 300_000, hardM
     proc.on('error', reject);
     let timer = null;
     const stopFor = (why) => { try { proc.kill(); } catch {} reject(new Error(why)); };
+    proc.__poke = () => poke();
     function poke() {
       clearTimeout(timer);
       timer = setTimeout(() => stopFor(`Stopped: nothing happened for ${Math.round(timeoutMs / 60000)} minutes.`), timeoutMs);
@@ -785,6 +787,10 @@ function stepFromTool(name, input = {}) {
   if (/^Web(Fetch|Search)$/.test(n)) return `Looking up ${String(input.query || input.url || '').slice(0, 60)}`;
   if (/^(Task|Agent)$/.test(n)) return 'Starting a helper';
   if (/^TodoWrite$/.test(n)) return 'Planning the steps';
+  if (/__(set_checklist|approval_prompt)$/.test(n)) return '';
+  if (/__ask_user$/.test(n)) return 'Asking you a question';
+  if (/__request_access$/.test(n)) return 'Asking you for access';
+  if (/__show_user_page$/.test(n)) return 'Showing you a page';
   const m = n.match(/^mcp__kapyari-chrome-hub__(\w+)/);
   if (m) return `Chrome: ${m[1].replace(/^browser_|^tab_|^team_/, '').replace(/_/g, ' ')}`;
   if (n.startsWith('mcp__')) return `Using ${n.split('__').slice(1).join(' ').replace(/_/g, ' ')}`;
@@ -827,7 +833,8 @@ function codexImages(home, thread, since) {
 
 export async function runAgentChat(id, prompt, opts = {}) {
   if (typeof opts === 'string' || opts === null) opts = { sessionId: opts };
-  const { sessionId = null, model = '', effort = '', work = false, cwd: reqCwd = '', onStep = null, onProc = null, onSession = null, onText = null, dirs = null, images: attach = [] } = opts;
+  const { sessionId = null, model = '', effort = '', work = false, cwd: reqCwd = '', onStep = null, onProc = null, onSession = null, onText = null, onPlan = null, hubSession = '', talkOnly = false, dirs = null, images: attach = [] } = opts;
+  const plan = (items) => { if (onPlan && Array.isArray(items)) { try { onPlan(items.slice(0, 40).map((t) => ({ text: String(t.text || '').slice(0, 200), status: t.status === 'completed' || t.status === 'done' ? 'done' : t.status === 'in_progress' ? 'doing' : 'todo' })).filter((t) => t.text)); } catch {} } };
   // Tell the caller the CLI session id as soon as it's known, so a stopped or crashed run can still be resumed.
   let toldSid = sessionId;
   const tellSid = (s) => { if (s && s !== toldSid && onSession) { toldSid = s; try { onSession(String(s)); } catch {} } };
@@ -851,7 +858,7 @@ export async function runAgentChat(id, prompt, opts = {}) {
   const customCwd = reqCwd && fs.existsSync(String(reqCwd)) ? String(reqCwd) : '';
   const cwd = customCwd || home;
   if (customCwd && !extraDirs.includes(customCwd)) extraDirs.push(customCwd);
-  const env = { ...process.env, BROWSER: 'none' };
+  const env = { ...process.env, BROWSER: 'none', AGENTDOCK_SESSION: String(hubSession || '') };
   if (!p.is_default) {
     if (p.provider === 'claude') env.CLAUDE_CONFIG_DIR = p.config_dir;
     else if (p.provider === 'codex') env.CODEX_HOME = p.config_dir;
@@ -870,7 +877,9 @@ export async function runAgentChat(id, prompt, opts = {}) {
     if (work) { args.push('--permission-mode', 'auto'); for (const d of extraDirs) args.push('--add-dir', d); }
     // Restricted / Claude Chat: no file changes, but it can still read, search the web and use the browser.
     // Without this, a headless run has nobody to approve tools and every browser call is refused.
-    else { args.push('--allowedTools', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'mcp__kapyari-chrome-hub'); }
+    else { args.push('--allowedTools', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'mcp__kapyari-chrome-hub'); if (!talkOnly) for (const d of extraDirs) args.push('--add-dir', d); }
+    // Anything not allowed above shows the user an Allow / Deny card in the chat instead of failing quietly.
+    if (!talkOnly) args.push('--permission-prompt-tool', 'mcp__kapyari-chrome-hub__approval_prompt');
     for (const d of new Set(pics.map((f) => path.dirname(f)))) args.push('--add-dir', d);
     let j = null;
     let sid = sessionId;
@@ -890,7 +899,7 @@ export async function runAgentChat(id, prompt, opts = {}) {
         if (se.type === 'message_start') live = '';
         if (se.type === 'content_block_delta' && se.delta?.type === 'text_delta') { live += se.delta.text || ''; try { onText(live); } catch {} }
       }
-      if (ev.type === 'assistant') for (const c of ev.message?.content || []) if (c.type === 'tool_use') step(stepFromTool(c.name, c.input));
+      if (ev.type === 'assistant') for (const c of ev.message?.content || []) if (c.type === 'tool_use') { if (c.name === 'TodoWrite') plan((c.input?.todos || []).map((t) => ({ text: t.status === 'in_progress' ? t.activeForm || t.content : t.content, status: t.status }))); else step(stepFromTool(c.name, c.input)); }
     };
     const r = await runProc(findClaudeExe(), args, { cwd, env, stdin: text, timeoutMs, onLine, onProc });
     clearUsageCache(id);
@@ -909,6 +918,11 @@ export async function runAgentChat(id, prompt, opts = {}) {
     const common = ['--skip-git-repo-check', '--json', '-o', lastFile];
     if (model) common.push('-m', model);
     if (okEffort) common.push('-c', `model_reasoning_effort="${okEffort}"`);
+    // Cards (ask_user / request_access) wait for the user, so the hub tools may take a while.
+    try {
+      const cfgHome = env.CODEX_HOME || p.config_dir || path.join(os.homedir(), '.codex');
+      if (/[mcp_servers.kapyari_chrome_hub]/.test(fs.readFileSync(path.join(cfgHome, 'config.toml'), 'utf8'))) common.push('-c', 'mcp_servers.kapyari_chrome_hub.tool_timeout_sec=3600', '-c', 'mcp_servers.kapyari_chrome_hub.env_vars=["AGENTDOCK_SESSION"]');
+    } catch {}
     // "exec resume" doesn't take --approve-for-me / --add-dir itself, so they go on "exec" before it.
     const workFlags = [];
     if (work) { workFlags.push('--approve-for-me'); for (const d of extraDirs) workFlags.push('--add-dir', d); }
@@ -929,6 +943,7 @@ export async function runAgentChat(id, prompt, opts = {}) {
         }
       }
       if (ev.type === 'item.started' && it.type === 'mcp_tool_call') step(stepFromTool(`mcp__${it.server}__${it.tool}`));
+      if (it.type === 'todo_list' && Array.isArray(it.items)) { const firstOpen = it.items.findIndex((t) => !t.completed); plan(it.items.map((t, i) => ({ text: t.text, status: t.completed ? 'done' : i === firstOpen ? 'in_progress' : 'todo' }))); }
       if (ev.type === 'item.started' && it.type === 'web_search') step(`Looking up ${String(it.query || '').slice(0, 60)}`);
     };
     const started = Date.now();

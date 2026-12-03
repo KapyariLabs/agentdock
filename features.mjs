@@ -15,7 +15,14 @@ const MIME = {
 const SCRIPT_EXT = /\.(ps1|bat|cmd|js|mjs|cjs|py|sh)$/i;
 const now = () => new Date().toISOString();
 const killTree = (p) => { if (!p?.pid) return; try { execFile('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {}); } catch { try { p.kill(); } catch {} } };
-const run = (exe, args, opts = {}) => new Promise((resolve) => {
+// The hub may have started before GitHub CLI was installed, so its PATH can be stale: look in the usual places too.
+function ghExe() {
+  const spots = [path.join(process.env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI', 'gh.exe'), path.join(process.env.LOCALAPPDATA || '', 'Programs', 'GitHub CLI', 'gh.exe')];
+  for (const f of spots) { try { if (f && fs.existsSync(f)) return f; } catch {} }
+  return 'gh';
+}
+const run = (exe0, args, opts = {}) => new Promise((resolve) => {
+  const exe = exe0 === 'gh' ? ghExe() : exe0;
   execFile(exe, args, { windowsHide: true, timeout: opts.timeout || 60_000, maxBuffer: 20_000_000, cwd: opts.cwd, env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' } }, (err, out, errOut) => {
     resolve({ ok: !err, code: err ? err.code ?? 1 : 0, out: String(out || ''), err: String(errOut || err?.message || '') });
   });
@@ -107,12 +114,14 @@ export function installFeatures(ctx) {
         const f = path.join(dir, n);
         let st; try { st = fs.statSync(f); } catch { continue; }
         if (!st.isFile() || !SCRIPT_EXT.test(n)) continue;
-        let about = '';
+        let about = '', notes = [];
         try {
-          const head = fs.readFileSync(f, 'utf8').slice(0, 1200).split(/\r?\n/).map((l) => l.trim()).find((l) => /^(#|\/\/|::|rem\s|REM\s)/.test(l) && !/^#!/.test(l));
-          about = head ? head.replace(/^(#+|\/\/+|::|rem\s+|REM\s+)\s*/, '').slice(0, 140) : '';
+          // The comment lines at the top describe the script: first = summary, the rest = notes.
+          const lines = fs.readFileSync(f, 'utf8').slice(0, 3000).split(/\r?\n/).map((l) => l.trim());
+          for (const l of lines) { if (/^#!/.test(l) || (!l && !notes.length)) continue; if (!/^(#|\/\/|::|rem\s|REM\s)/.test(l)) break; notes.push(l.replace(/^(#+|\/\/+|::|rem\s+|REM\s+)\s*/, '').slice(0, 200)); if (notes.length >= 6) break; }
+          about = (notes.shift() || '').slice(0, 160);
         } catch {}
-        out.push({ path: f, name: n, dir, size: st.size, modified: st.mtime.toISOString(), about, kind: path.extname(n).slice(1).toLowerCase(), schedules: state.schedules.filter((s) => s.kind === 'script' && s.target?.path === f).length });
+        out.push({ path: f, name: n, dir, size: st.size, modified: st.mtime.toISOString(), about, notes, kind: path.extname(n).slice(1).toLowerCase(), schedules: state.schedules.filter((s) => s.kind === 'script' && s.target?.path === f).length });
       }
     }
     return out.sort((a, b) => b.modified.localeCompare(a.modified));
@@ -122,7 +131,8 @@ export function installFeatures(ctx) {
     if (ext === '.ps1') return ['powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]];
     if (ext === '.bat' || ext === '.cmd') return ['cmd.exe', ['/d', '/c', file]];
     if (ext === '.py') return ['python', [file]];
-    if (ext === '.sh') return ['bash', [file]];
+    // Git Bash, not WSL's bash (which can't see Windows paths the same way).
+    if (ext === '.sh') { const gb = ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe'].find((f) => fs.existsSync(f)); return [gb || 'bash', [file]]; }
     return [process.execPath, [file]];
   }
   const running = new Map(); // run id -> proc
@@ -136,7 +146,7 @@ export function installFeatures(ctx) {
     running.set(r.id, proc);
     const add = (d) => { r.out = (r.out + d.toString('utf8')).slice(-20000); };
     proc.stdout.on('data', add); proc.stderr.on('data', add);
-    const timer = setTimeout(() => { add('\n[Stopped after 30 minutes]'); killTree(proc); }, 30 * 60_000);
+    const timer = setTimeout(() => { add('\n[Stopped after 60 minutes]'); killTree(proc); }, 60 * 60_000);
     proc.on('error', (e) => { add('\n' + e.message); });
     proc.on('exit', (code) => { clearTimeout(timer); running.delete(r.id); r.ended = now(); r.ok = code === 0; r.code = code; saveState(); });
     saveState();
@@ -191,12 +201,13 @@ export function installFeatures(ctx) {
   const schedView = () => ({ schedules: state.schedules, runs: state.schedRuns.slice(0, 60), scripts: listScripts(), dirs: scriptDirs(), home: scriptHome });
 
   // ---------- GitHub (through the gh command line tool) ----------
-  let ghLogin = null;
+  let ghLogin = null, ghGitSet = false, ghInstall = null;
   async function ghStatus() {
     const v = await run('gh', ['--version'], { timeout: 8000 });
-    if (!v.ok) return { installed: false };
+    if (!v.ok) return { installed: false, installing: Boolean(ghInstall && !ghInstall.done), installError: ghInstall?.error || '' };
     const u = await run('gh', ['api', 'user', '--jq', '.login + "|" + (.name // "") + "|" + .avatar_url'], { timeout: 15000 });
     const [login, name, avatar] = u.ok ? u.out.trim().split('|') : [];
+    if (login && !ghGitSet) { ghGitSet = true; run('gh', ['auth', 'setup-git'], { timeout: 20000 }); }
     return { installed: true, version: v.out.split('\n')[0], signedIn: Boolean(login), login: login || '', name: name || '', avatar: avatar || '', pending: ghLogin && !ghLogin.done ? { code: ghLogin.code, url: 'https://github.com/login/device' } : null };
   }
   async function gitStatus(folder) {
@@ -489,14 +500,24 @@ export function installFeatures(ctx) {
     '/api/schedules/delete': (d) => { state.schedules = state.schedules.filter((s) => s.id !== d.id); saveState(); return schedView(); },
     '/api/schedules/toggle': (d) => { const s = state.schedules.find((y) => y.id === d.id); if (s) { s.on = !s.on; s.next = new Date(nextRun(s)).toISOString(); saveState(); } return schedView(); },
     '/api/schedules/run': (d) => { const s = state.schedules.find((y) => y.id === d.id); if (!s) throw new Error('Schedule not found.'); return { run: fireSchedule(s), ...schedView() }; },
+    // Install GitHub CLI quietly in the background (Windows may ask once to allow it).
+    '/api/github/install': async () => {
+      if (ghInstall && !ghInstall.done) return { installing: true };
+      ghInstall = { done: false, error: '' };
+      const me = ghInstall;
+      run('winget', ['install', '--id', 'GitHub.cli', '-e', '--silent', '--accept-source-agreements', '--accept-package-agreements'], { timeout: 10 * 60_000 })
+        .then(async (r) => { me.done = true; if (!(await run('gh', ['--version'], { timeout: 8000 })).ok) me.error = (r.out + r.err).trim().split('\n').pop() || 'Install did not finish.'; });
+      return { installing: true };
+    },
     '/api/github/login': async () => {
       if (ghLogin && !ghLogin.done) return { code: ghLogin.code, url: 'https://github.com/login/device' };
-      const proc = spawn('gh', ['auth', 'login', '--web', '--hostname', 'github.com', '--git-protocol', 'https', '--skip-ssh-key'], { windowsHide: true, env: { ...process.env, GH_BROWSER: 'none', BROWSER: 'none' } });
+      const proc = spawn(ghExe(), ['auth', 'login', '--web', '--hostname', 'github.com', '--git-protocol', 'https', '--skip-ssh-key'], { windowsHide: true, env: { ...process.env, GH_BROWSER: 'none', BROWSER: 'none' } });
       ghLogin = { proc, code: '', done: false, out: '' };
       const me = ghLogin;
       const onData = (b) => { me.out += b.toString(); const m = me.out.match(/one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i); if (m) me.code = m[1]; if (/Press Enter/i.test(me.out)) { try { proc.stdin.write('\n'); } catch {} } };
       proc.stdout.on('data', onData); proc.stderr.on('data', onData);
-      proc.on('exit', () => { me.done = true; });
+      // When sign-in finishes, let git use it too, so pushes never pop up a separate GitHub window.
+      proc.on('exit', (code) => { me.done = true; if (code === 0) run('gh', ['auth', 'setup-git'], { timeout: 20000 }); });
       setTimeout(() => { if (!me.done) killTree(proc); }, 15 * 60_000);
       for (let i = 0; i < 40 && !me.code && !me.done; i++) await new Promise((r) => setTimeout(r, 250));
       if (!me.code) throw new Error(me.out.trim().split('\n').pop() || 'GitHub sign-in did not start.');

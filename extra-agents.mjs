@@ -57,6 +57,18 @@ export const EXTRA = {
     models: [['', 'Default']],
     args: (q, o) => ['--print', '-c', q, ...(o.work ? ['--yolo'] : [])] },
 
+  // ---------- your own API key, paid per use (for coders on credits) ----------
+  'claude-api': { kind: 'cli', reuse: 'claude', name: 'Claude Code (API key)', by: 'Anthropic', site: 'anthropic.com', icon: 'anthropic', price: 'Pay per use', exe: 'claude',
+    desc: 'The full Claude Code agent, billed to your Anthropic Console credits instead of a Claude plan.', login: [], signedIn: () => false,
+    keyUrl: 'https://console.anthropic.com/settings/keys', keyEnv: (k) => ({ ANTHROPIC_API_KEY: k, CLAUDE_CONFIG_DIR: path.join(path.dirname(CLI_DIR), 'claude-api') }),
+    models: [['', 'Default'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']],
+    args: (q, o) => ['-p', q, '--output-format', 'json', ...(o.model ? ['--model', o.model] : []), ...(o.work ? ['--permission-mode', 'auto'] : ['--allowedTools', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch']), ...(o.dirs || []).flatMap((d) => ['--add-dir', d])], json: (j) => j.result },
+  'codex-api': { kind: 'cli', reuse: 'codex', name: 'Codex (API key)', by: 'OpenAI', site: 'openai.com', icon: 'openai', price: 'Pay per use', exe: 'codex',
+    desc: 'The full Codex agent, billed to your OpenAI Platform credits instead of a ChatGPT plan.', login: [], signedIn: () => false,
+    keyUrl: 'https://platform.openai.com/api-keys', keyEnv: (k) => ({ OPENAI_API_KEY: k, CODEX_API_KEY: k, CODEX_HOME: path.join(path.dirname(CLI_DIR), 'codex-api') }),
+    models: [['', 'Default']],
+    args: (q, o) => ['exec', '--skip-git-repo-check', ...(o.model ? ['-m', o.model] : []), ...(o.work ? ['--full-auto', ...(o.dirs || []).flatMap((d) => ['--add-dir', d])] : []), q] },
+
   // ---------- on this PC ----------
   ollama: { kind: 'local', name: 'Ollama', by: 'Ollama', site: 'ollama.com', icon: 'ollama', price: 'Free, offline', url: 'http://127.0.0.1:11434', get: 'https://ollama.com/download/windows',
     desc: 'Run open models (Llama, Qwen, Gemma, DeepSeek) on this PC. Private and free.' },
@@ -78,6 +90,12 @@ export const EXTRA = {
     desc: 'GPT, Llama, DeepSeek and more with a GitHub token. Free with limits.' },
   deepseek: { kind: 'api', name: 'DeepSeek API', by: 'DeepSeek', site: 'deepseek.com', price: 'Very cheap', url: 'https://api.deepseek.com/v1', keyUrl: 'https://platform.deepseek.com/api_keys', model: 'deepseek-chat',
     desc: 'DeepSeek V3 and R1. Costs pennies.' },
+  openai: { kind: 'api', name: 'OpenAI API', by: 'OpenAI', site: 'openai.com', icon: 'openai', price: 'Pay per use', url: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', model: 'gpt-5',
+    desc: 'GPT models with an OpenAI Platform key. Chat only; for coding add Codex (API key).' },
+  anthropic: { kind: 'api', name: 'Anthropic API', by: 'Anthropic', site: 'anthropic.com', icon: 'anthropic', price: 'Pay per use', url: 'https://api.anthropic.com/v1', keyUrl: 'https://console.anthropic.com/settings/keys', model: 'claude-sonnet-4-5',
+    desc: 'Claude models with an Anthropic Console key. Chat only; for coding add Claude Code (API key).' },
+  xai: { kind: 'api', name: 'xAI API', by: 'xAI', site: 'x.ai', price: 'Pay per use', url: 'https://api.x.ai/v1', keyUrl: 'https://console.x.ai', model: 'grok-4',
+    desc: 'Grok models with an xAI key.' },
   custom: { kind: 'api', name: 'Any OpenAI-style API', by: 'Custom', site: 'openai.com', price: 'Your choice', url: '', keyUrl: '', model: '',
     desc: 'Any service with an OpenAI-compatible address: vLLM, Together, Fireworks, your own server.' },
 
@@ -98,7 +116,11 @@ function save(s) { fs.writeFileSync(storePath, JSON.stringify(s, null, 2), { mod
 
 // Where an installed command-line app lives. npm makes .cmd shims; run the real file directly so prompts
 // never pass through cmd.exe's quoting.
+// Claude Code and Codex are already on this PC: the API-key versions reuse them (set from profiles.mjs).
+let reuseFinders = {};
+export function setReuseFinders(f) { reuseFinders = f || {}; }
 function resolveCli(def) {
+  if (def.reuse) { const exe = reuseFinders[def.reuse]?.(); return exe ? { exe, pre: [] } : null; }
   const tryShim = (shim) => {
     if (!has(shim)) return null;
     const txt = fs.readFileSync(shim, 'utf8');
@@ -299,6 +321,13 @@ export async function runExtra(p, prompt, opts, runProc) {
   const base = d.kind === 'local' ? d.url : (a.url || d.url);
   opts.onStep?.(`Asking ${model || d.name}`);
   const headers = { 'Content-Type': 'application/json' };
+  if (p.provider === 'anthropic') {
+    const ra = await fetch(base + '/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': a.key_value || '', 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model, max_tokens: 8000, messages: msgs }), signal: AbortSignal.timeout(20 * 60_000) });
+    const ja = await ra.json().catch(() => ({}));
+    if (!ra.ok) throw new Error(ja.error?.message || `Anthropic error ${ra.status}`);
+    const ua = ja.usage || {};
+    return { reply: (ja.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim() || '(No text reply)', sessionId: null, context: ua.input_tokens ? { used: (ua.input_tokens || 0) + (ua.output_tokens || 0), max: 0 } : null };
+  }
   if (a.key_value) headers.Authorization = 'Bearer ' + a.key_value;
   if (p.provider === 'openrouter') { headers['HTTP-Referer'] = 'https://kapyarilabs.com'; headers['X-Title'] = 'AgentDock'; }
   const r = await fetch(base + '/chat/completions', { method: 'POST', headers, body: JSON.stringify({ model, messages: msgs }), signal: AbortSignal.timeout(20 * 60_000) });

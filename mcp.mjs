@@ -47,6 +47,7 @@ async function ensureHubRunning() {
   throw new Error('Could not start Kapyari Chrome Hub daemon on ' + endpoint);
 }
 
+const CARD_TOOLS = new Set(['ask_user', 'request_access', 'approval_prompt']);
 async function callHub(name, args) {
   await ensureHubRunning();
   const r = await fetch(`${endpoint}/api/call`, {
@@ -55,8 +56,9 @@ async function callHub(name, args) {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + readToken(),
     },
-    body: JSON.stringify({ who, name, args }),
-    signal: AbortSignal.timeout(45_000),
+    body: JSON.stringify({ who, name, args, session: process.env.AGENTDOCK_SESSION || '' }),
+    // Cards wait for the user's click, so give them up to an hour.
+    signal: AbortSignal.timeout(CARD_TOOLS.has(name) ? 3_700_000 : 45_000),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || 'Hub request failed');
@@ -94,7 +96,8 @@ rl.on('line', async (line) => {
             `You are connected to Kapyari Chrome Hub as "${who}". ` +
             'Call browser_tabs to see ALL open tabs in the user\'s Chrome and which agents have claimed or shared them. ' +
             'Use tab_claim (mode: "exclusive" or "shared") before editing a tab so multiple agents do not collide. ' +
-            'Use team_post / team_inbox / team_task_create to coordinate or hand off tabs between agents (claude-1..5, codex-1..2, antigravity).',
+            'Use team_post / team_inbox / team_task_create to coordinate or hand off tabs between agents (claude-1..5, codex-1..2, antigravity). ' +
+            'In AgentDock: keep a live checklist with set_checklist for multi-step work, and when you need a decision from the user or access you do not have, call ask_user or request_access (they get a card with buttons) instead of stopping.',
         });
         void callHub('hub_status', {}).catch(() => {});
         break;
@@ -109,7 +112,10 @@ rl.on('line', async (line) => {
         try {
           const args = validate(params.name, params.arguments || {});
           const result = await callHub(params.name, args);
-          if (result?.image_base64 && result?.mime_type) {
+          if (params.name === 'approval_prompt') {
+            // Claude Code reads this exact JSON to allow or deny the tool.
+            reply(id, { content: [{ type: 'text', text: JSON.stringify(result) }] });
+          } else if (result?.image_base64 && result?.mime_type) {
             reply(id, {
               content: [{ type: 'image', data: result.image_base64, mimeType: result.mime_type }],
             });

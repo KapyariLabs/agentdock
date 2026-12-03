@@ -16,6 +16,45 @@ const tool = (name, description, properties = {}, required = []) => ({
 export const tools = [
   tool('hub_status', 'See Chrome connection status, all connected agents, open tabs with claims/shares, and team counts.'),
 
+  // Cards in the AgentDock chat: the user answers with a click.
+  tool(
+    'ask_user',
+    'Show the user a card in the AgentDock chat with a question and buttons, and wait for their click. Use this whenever you need a decision or an OK instead of stopping. Returns { answer }.',
+    {
+      question: str('Short question in plain words', 400),
+      options: { type: 'array', items: { type: 'string' }, description: 'Button labels, best choice first (2-4). Leave out for Yes / No.' },
+      detail: str('Optional one or two lines of context', 1200),
+    },
+    ['question']
+  ),
+  tool(
+    'request_access',
+    'Ask the user for access you do not have (to change files, run commands, use a folder, push, publish). Shows an Allow / Deny card and waits. If allowed in a restricted chat, the chat is switched to Bypass and you are re-run after this reply to carry on. Returns { granted }.',
+    {
+      what: str('What you need, e.g. "Edit files in E:\Nexus\Website"', 300),
+      why: str('One line on why', 600),
+    },
+    ['what']
+  ),
+  tool(
+    'set_checklist',
+    'Show or update a live checklist of your steps for this task in the AgentDock chat. Send the whole list each time. Prefix each step with "[x] " when done, "[>] " for the one you are on now; no prefix = not started.',
+    { steps: { type: 'array', items: { type: 'string' }, description: 'Every step, in order' } },
+    ['steps']
+  ),
+  tool(
+    'show_user_page',
+    'Open a page in the AgentDock built-in browser panel so the user can see it (a preview of what you built, a page you found). width_percent sets how much of the window the panel takes (30-85); use 60-75 for wide pages.',
+    { url: str('Page to show (http, https or localhost)', 2048), width_percent: optInt('Panel width as % of the window, 30-85', 30) },
+    ['url']
+  ),
+  tool(
+    'approval_prompt',
+    'Internal: AgentDock uses this to ask the user before a tool runs. Do not call it yourself.',
+    { tool_name: str('Tool name', 200), input: { type: 'object', description: 'Tool input' }, tool_use_id: str('Tool use id', 200) },
+    ['tool_name']
+  ),
+
   // Tab discovery & multi-agent coordination
   tool(
     'browser_tabs',
@@ -272,7 +311,7 @@ export function validate(name, args = {}) {
       }
     } else if (s.type === 'array') {
       if (!Array.isArray(v) || !v.length || v.length > 50 || v.some((x) => typeof x !== 'string' || !x || x.length > 1024)) {
-        throw new Error(`Argument ${k} must be a list of file paths`);
+        throw new Error(`Argument ${k} must be a list of short texts`);
       }
     } else if (s.type === 'boolean') {
       if (typeof v !== 'boolean') {

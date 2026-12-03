@@ -267,8 +267,39 @@ export function createHub({
     };
   }
 
-  async function callTool(who, name, args = {}) {
+  async function callTool(who, name, args = {}, ctx = {}) {
     validate(name, args);
+    if (name === 'approval_prompt') {
+      const x = cardSession(who, ctx.session);
+      if (x?.allowTools?.includes(args.tool_name)) return { behavior: 'allow', updatedInput: args.input || {} };
+      const d = describeTool(args.tool_name, args.input || {});
+      const ans = await openCard(who, ctx.session, { kind: 'approve', tool: args.tool_name, title: d.title, detail: d.detail, sub: d.sub, options: ['Allow', 'Always allow in this chat', 'Deny'] });
+      if (ans === 'Always allow in this chat' && x) { x.allowTools = [...new Set([...(x.allowTools || []), args.tool_name])]; saveState(); }
+      return ans && ans !== 'Deny' ? { behavior: 'allow', updatedInput: args.input || {} } : { behavior: 'deny', message: ans ? 'The user said no. Do not try this again; carry on another way or ask with ask_user.' : 'The user did not answer in time.' };
+    }
+    if (name === 'ask_user') {
+      const options = (args.options || []).map(String).filter(Boolean).slice(0, 4);
+      const ans = await openCard(who, ctx.session, { kind: 'ask', question: args.question, detail: args.detail || '', options: options.length ? options : ['Yes', 'No'] });
+      return ans == null ? { answer: null, note: 'The user did not answer in time.' } : { answer: ans };
+    }
+    if (name === 'request_access') {
+      const x = cardSession(who, ctx.session);
+      const ans = await openCard(who, ctx.session, { kind: 'access', question: args.what, detail: args.why || '', options: ['Allow', 'Deny'] });
+      const granted = ans === 'Allow';
+      if (granted && x && !x.work) { x.work = true; x.rerunGrant = true; saveState(); return { granted, note: 'Allowed. The chat is now in Bypass. Finish this reply briefly; you will be run again straight after to carry on with the access.' }; }
+      return { granted, ...(ans == null ? { note: 'The user did not answer in time.' } : {}) };
+    }
+    if (name === 'show_user_page') {
+      const u = String(args.url || '');
+      if (!/^(https?:\/\/|localhost|127\.0\.0\.1)/i.test(u)) throw new Error('Give an http(s) or localhost address.');
+      state.uiReq = { seq: (state.uiReq?.seq || 0) + 1, op: 'browser', url: u, width: Math.max(30, Math.min(85, Number(args.width_percent) || 0)) || 0, agent: who, time: Date.now() };
+      return { ok: true, note: 'Opened in the AgentDock browser panel.' };
+    }
+    if (name === 'set_checklist') {
+      const x = cardSession(who, ctx.session);
+      if (x) x.plan = args.steps.slice(0, 40).map((t) => { const m = String(t).match(/^\s*\[(x|>| )\]\s*/i); return { text: String(t).replace(/^\s*\[(x|>| )\]\s*/i, '').slice(0, 200), status: !m ? 'todo' : m[1].toLowerCase() === 'x' ? 'done' : m[1] === '>' ? 'doing' : 'todo' }; });
+      return { ok: true, shown: Boolean(x) };
+    }
     touchAgent(who);
     if (who !== 'dashboard' && name.startsWith('browser_')) lastBrowser.set(who, Date.now());
     if (who !== 'dashboard' && (name.startsWith('browser_') || name.startsWith('tab_'))) await ensureAgentBrowser();
@@ -534,6 +565,8 @@ export function createHub({
     busySince: x.busySince || null, context: x.context || null,
     steps: x.busy ? (x.steps || []).map(stepOut) : [],
     partial: x.busy ? x.partial || '' : '',
+    plan: x.busy ? x.plan || null : null,
+    asks: cardsFor(x.id),
     compacting: Boolean(x.compacting),
     queue: (x.queue || []).map((q) => ({ id: q.id, text: String(q.text || '').slice(0, 300), pics: (q.images || []).length, files: (q.files || []).length })),
     created: x.created, updated: x.updated, count: x.messages.length,
@@ -617,6 +650,47 @@ export function createHub({
   }
 
   const procs = new Map(); // session id -> running CLI process (for Stop)
+
+  // ---------- Cards: agents ask, the user clicks (approvals, questions, access) ----------
+  const cards = new Map(); // card id -> { card, sid, done }
+  const cardsFor = (sid) => [...cards.values()].filter((c) => c.sid === sid).map((c) => c.card);
+  function cardSession(who, sid) {
+    return (sid && state.sessions.find((y) => y.id === sid)) || state.sessions.find((y) => y.busy && y.account === who) || null;
+  }
+  function openCard(who, sid, card) {
+    const x = cardSession(who, sid);
+    const c = { id: crypto.randomBytes(6).toString('hex'), agent: who, created: new Date().toISOString(), ...card };
+    return new Promise((resolve) => {
+      // Keep the agent's run alive while the user decides (runs stop after a long silence).
+      const keep = setInterval(() => { try { if (x) procs.get(x.id)?.__poke?.(); } catch {} }, 60_000);
+      const t = setTimeout(() => done(null), 60 * 60_000);
+      function done(ans) {
+        clearInterval(keep); clearTimeout(t);
+        if (!cards.has(c.id)) return;
+        cards.delete(c.id);
+        if (x) {
+          const label = c.kind === 'approve' ? c.title : c.question;
+          x.messages.push({ role: 'note', text: ans == null ? `No answer: ${label}` : `${ans}: ${label}`, card: true, time: new Date().toISOString() });
+          saveState();
+        }
+        resolve(ans);
+      }
+      cards.set(c.id, { card: c, sid: x ? x.id : null, done });
+      if (x) { try { procs.get(x.id)?.__poke?.(); } catch {} }
+    });
+  }
+  function dropCards(sid) { for (const c of [...cards.values()]) if (c.sid === sid) c.done(null); }
+  const shortJson = (o) => { try { return JSON.stringify(o).slice(0, 400); } catch { return ''; } };
+  function describeTool(name, input = {}) {
+    const n = String(name || '');
+    const f = input.file_path || input.path || input.notebook_path || '';
+    if (/^(Bash|PowerShell)$/.test(n)) return { title: 'Run a command', detail: String(input.command || '').slice(0, 600), sub: input.description || '' };
+    if (/^(Edit|MultiEdit|NotebookEdit)$/.test(n)) return { title: `Edit ${path.basename(f) || 'a file'}`, detail: f, sub: '' };
+    if (n === 'Write') return { title: `Write ${path.basename(f) || 'a file'}`, detail: f, sub: `${String(input.content || '').split('\n').length} lines` };
+    if (n === 'WebFetch') return { title: 'Open a web page', detail: String(input.url || ''), sub: '' };
+    if (n.startsWith('mcp__')) return { title: `Use ${n.split('__').slice(1).join(' ').replace(/_/g, ' ')}`, detail: shortJson(input), sub: '' };
+    return { title: `Use ${n}`, detail: shortJson(input), sub: '' };
+  }
   const who = (acct) => listProfiles().find((p) => p.id === acct)?.nickname || acct;
 
   // One chat can move between agents. Each agent keeps its own CLI session (x.clis) and a note of how
@@ -706,6 +780,7 @@ export function createHub({
     x.busySince = Date.now();
     x.steps = [];
     x.partial = '';
+    x.plan = null;
     x.updated = new Date().toISOString();
     saveState();
     const acct = x.account;
@@ -713,7 +788,13 @@ export function createHub({
     // Chat mode runs on the website in Chrome; it keeps its own conversation (key acct:web).
     const prof = listProfiles().find((p) => p.id === acct);
     // ChatGPT mode runs on chatgpt.com; Claude Chat runs Claude Code on this PC, just without file changes.
-    const web = (x.mode === 'chat' && prov === 'codex') || (prof?.extra && prof.kind === 'web');
+    // Picture requests in a Codex chat go to ChatGPT (signed in with the same plan): pictures there use the
+    // ChatGPT allowance, not Codex's, and come out better. Turn off in Settings (pictureRoute: false).
+    const picAsk = /(make|create|draw|generate|design|render|paint|sketch)[^.?!]{0,60}(image|picture|photo|logo|icon|illustration|wallpaper|banner|artwork|art|drawing|mock-?up|poster|thumbnail)s?/i.test(text || '')
+      && !/(save (it )?(to|in|as)|folder|repo|project|file|.png|.jpe?g|.svg|code|css|html|component)/i.test(text || '');
+    const routedPic = prov === 'codex' && x.mode !== 'chat' && !x.work && state.settings.pictureRoute !== false && picAsk && !files.length;
+    if (routedPic) x.messages.push({ role: 'note', text: 'Picture request: sent to ChatGPT, so it uses your ChatGPT allowance, not Codex.', time: new Date().toISOString() });
+    const web = routedPic || (x.mode === 'chat' && prov === 'codex') || (prof?.extra && prof.kind === 'web');
     const talkOnly = x.mode === 'chat' && prov === 'claude';
     let builtinWeb = false;
     const noResume = acct === 'antigravity' || (prof?.extra && prof.kind !== 'web');
@@ -740,12 +821,17 @@ export function createHub({
         prompt = intro + '. Here is what was said:' + NL2 + missed.map(line).join(NL2) + NL2 + "The user's new message:\n" + prompt;
       }
     }
+    // New CLI session: tell the agent how to reach the user (he sees cards and a checklist, never a terminal).
+    if (!web && !x.clis[key] && !talkOnly) prompt = 'You are running inside AgentDock. The user cannot see your terminal or answer prompts there. ' +
+      'For any task with more than two steps, keep a live checklist with set_checklist (or TodoWrite) and update it as you go. ' +
+      'When you need a decision, call ask_user (the user gets a card with buttons). When you need access you do not have (changing files, running commands, a folder, pushing, publishing), call request_access instead of stopping or asking in text.' + NL2 + '---' + NL2 + prompt;
     const cheap = web ? '' : efficiencyPick(x, text, prov, pics.length || files.length);
     const turnModel = cheap || x.model;
     const dirs = [...dirsFor(acct, x), ...files.map((f) => (fs.statSync(f).isDirectory() ? f : path.dirname(f)))];
     const agentRun = (p, work, sid = x.clis[key] || null, label = null) => runAgentChat(acct, p, {
       sessionId: sid, model: turnModel, effort: x.effort, work, cwd: projFolders(proj)[0] || x.cwd || '',
-      dirs, images: pics.map((i) => state.media[i.id]),
+      dirs, images: pics.map((i) => state.media[i.id]), hubSession: x.id, talkOnly,
+      onPlan: (items) => { x.plan = items; },
       onStep: (t) => { x.steps.push({ ...(typeof t === 'object' ? t : { text: t }), time: new Date().toISOString() }); x.steps = x.steps.slice(-200); },
       onText: (t) => { x.partial = String(t).slice(-20000); },
       onProc: (proc) => procs.set(x.id, proc),
@@ -809,7 +895,7 @@ export function createHub({
         if (limit && out.context?.used >= limit) setTimeout(() => compactSession(x).catch(() => {}), 50);
         const mem = takeMemory(proj, out.reply, acct);
         const images = mediaFor([...(out.images || []), ...pathsInText(mem.reply)]);
-        x.messages.push({ role: 'assistant', text: mem.reply || out.reply, account: acct, model: web ? 'web' : turnModel, ...(cheap ? { efficient: true } : {}), ...(mem.saved.length ? { remembered: mem.saved } : {}), steps: x.steps.map(stepOut), ...(images.length ? { images } : {}), time: new Date().toISOString() });
+        x.messages.push({ role: 'assistant', text: mem.reply || out.reply, account: acct, model: web ? 'web' : turnModel, ...(cheap ? { efficient: true } : {}), ...(mem.saved.length ? { remembered: mem.saved } : {}), steps: x.steps.map(stepOut), ...(x.plan?.length ? { plan: x.plan } : {}), ...(images.length ? { images } : {}), time: new Date().toISOString() });
       })
       .catch((err) => {
         const done = x.steps.length ? { steps: x.steps.map(stepOut) } : {};
@@ -825,6 +911,10 @@ export function createHub({
       })
       .finally(() => {
         procs.delete(x.id);
+        dropCards(x.id);
+        x.plan = null;
+        if (x.rerunGrant && !x.stopping) { x.rerunGrant = false; (x.queue ||= []).unshift({ id: crypto.randomBytes(5).toString('hex'), text: 'Access allowed. This chat can make changes now. Carry on with the task.', images: [], files: [] }); }
+        x.rerunGrant = false;
         x.stopping = false;
         x.messages = x.messages.slice(-200);
         x.seen[key] = x.messages.length;
@@ -1157,6 +1247,8 @@ export function createHub({
           ext_version: (() => { try { return JSON.parse(fs.readFileSync(path.join(root, 'extension', 'manifest.json'), 'utf8').replace(/^﻿/, '')).version; } catch { return ''; } })(),
           board: state.tasks.slice(-100),
           activity: audit.slice(0, 60),
+          ui_req: state.uiReq || null,
+          cards: cardsFor(null),
         });
       }
 
@@ -1207,6 +1299,7 @@ export function createHub({
         return sendJson(req, res, 200, { ok: true, group: groupView(findGroup(url.searchParams.get('id') || ''), true) });
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/cards') return sendJson(req, res, 200, { cards: cardsFor(null) });
       if (req.method === 'GET' && await feat.get(req, res, url)) return;
       if (req.method !== 'POST') {
         return sendJson(req, res, 404, { error: 'Not found' });
@@ -1409,6 +1502,15 @@ export function createHub({
         state.sessions = state.sessions.filter((y) => !y.archived || y.busy);
         saveState();
         return sendJson(req, res, 200, { ok: true, removed: before - state.sessions.length });
+      }
+
+      if (url.pathname === '/api/card/answer') {
+        const c = cards.get(String(data.id || ''));
+        if (!c) throw new Error('That card has already gone.');
+        const ans = String(data.answer || '');
+        if (!c.card.options.includes(ans)) throw new Error('Pick one of the buttons.');
+        c.done(ans);
+        return sendJson(req, res, 200, { ok: true });
       }
 
       if (url.pathname === '/api/session/stop') {
@@ -1668,7 +1770,7 @@ export function createHub({
         if (!/^[a-zA-Z0-9._-]{1,64}$/.test(who)) {
           throw new Error('Invalid agent id (use letters, numbers, -, _, .)');
         }
-        const result = await callTool(who, data.name, data.args || {});
+        const result = await callTool(who, data.name, data.args || {}, { session: String(data.session || '') });
         return sendJson(req, res, 200, { result });
       }
 
