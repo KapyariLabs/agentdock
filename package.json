@@ -1,0 +1,17 @@
+{
+  "name": "agentdock",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "AgentDock Community Edition: run AI coding agents side by side, with group chats and shared Chrome tabs.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test --test-force-exit tests/hub.test.mjs"
+  },
+  "homepage": "https://kapyarilabs.com",
+  "author": "Kapyari Labs",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=24"
+  }
+}

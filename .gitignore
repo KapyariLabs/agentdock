@@ -1,0 +1,41 @@
+# AgentDock runtime data: never commit
+.hub-state.json
+agents-extra.json
+imported-history.json
+hub-errors.log
+*.log
+profiles/
+uploads/
+scripts/
+media/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+
+# Build output
+desktop-app/
+desktop-shell/bin/
+desktop-shell/obj/
+node_modules/
+dist/
+
+# Editors / OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# AI agent notes and session files
+HANDOVER.md
+AGENTS.md
+CLAUDE.md
+.claude/
+.codex/

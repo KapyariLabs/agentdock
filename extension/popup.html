@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AgentDock</title>
+  <link rel="stylesheet" href="popup.css?v=9" />
+</head>
+<body>
+  <header class="top" id="top">
+    <canvas id="wave" aria-hidden="true"></canvas>
+    <div class="top-row" id="top-row"></div>
+  </header>
+
+  <nav class="tabbar" id="tabbar">
+    <button data-view="agents" type="button"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.5 20c.9-3.9 3.8-6 7.5-6s6.6 2.1 7.5 6"/></svg><span>Agents</span></button>
+    <button data-view="chat" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4A8 8 0 1 1 20 12z"/></svg><span>Chats</span><em id="chat-busy" class="badge hidden"></em></button>
+    <button data-view="conference" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M15.5 17.5a6 6 0 0 1-7.3 1.4L5 19.8l.8-3A6 6 0 1 1 15.5 17.5z"/><path d="M14.2 5.3A6 6 0 0 1 21 11a5.9 5.9 0 0 1-.8 3l.8 3-2.2-.6"/></svg><span>Group</span></button>
+    <button data-view="changes" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/></svg><span>Changes</span><em id="tab-count" class="badge hidden"></em></button>
+  </nav>
+
+  <div id="notice" class="notice hidden" role="status"></div>
+
+  <main id="view" class="view"></main>
+
+  <script src="wave.js?v=9"></script>
+  <script src="logos.js?v=9"></script>
+  <script src="popup.js?v=9"></script>
+</body>
+</html>

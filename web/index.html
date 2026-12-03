@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="hub-token" content="__HUB_TOKEN__">
+<title>Kapyari Agent Hub</title>
+<style>
+  :root {
+    --bg: #f6f7fb;
+    --sidebar: #ffffff;
+    --card: #ffffff;
+    --subtle: #f1f3f8;
+    --border: #e4e7ef;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #5b5bd6;
+    --accent-soft: #eef0ff;
+    --claude: #d97757;
+    --claude-soft: #fdf2ee;
+    --codex: #10a37f;
+    --codex-soft: #ecf8f4;
+    --gemini: #3b82f6;
+    --gemini-soft: #eff6ff;
+    --ok: #16a34a;
+    --ok-soft: #dcfce7;
+    --warn: #d97706;
+    --warn-soft: #fef3c7;
+    --err: #dc2626;
+    --err-soft: #fee2e2;
+    --shadow: 0 1px 3px rgba(15,23,42,.05), 0 6px 20px rgba(15,23,42,.04);
+  }
+  [data-theme="dark"] {
+    --bg: #0c0e14;
+    --sidebar: #11141d;
+    --card: #151924;
+    --subtle: #1c2231;
+    --border: #252d40;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #7c7cff;
+    --accent-soft: rgba(124,124,255,.14);
+    --claude-soft: rgba(217,119,87,.14);
+    --codex-soft: rgba(16,163,127,.14);
+    --gemini-soft: rgba(59,130,246,.14);
+    --ok: #4ade80;
+    --ok-soft: rgba(74,222,128,.14);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251,191,36,.14);
+    --err: #f87171;
+    --err-soft: rgba(248,113,113,.14);
+    --shadow: 0 2px 12px rgba(0,0,0,.3);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  aside {
+    width: 248px;
+    flex-shrink: 0;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 20px 14px;
+    gap: 6px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 11px;
+    padding: 4px 10px 18px;
+  }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #5b5bd6, #38bdf8);
+    display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 16px;
+    box-shadow: 0 4px 12px rgba(91,91,214,.3);
+  }
+  .brand-name { font-weight: 700; font-size: 15px; letter-spacing: -.2px; }
+  .brand-sub { font-size: 11px; color: var(--muted); }
+
+  .nav-btn {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; border: none; background: transparent; color: var(--muted);
+    padding: 10px 12px; border-radius: 10px; font: inherit; font-weight: 600;
+    cursor: pointer; text-align: left; transition: background .15s, color .15s;
+  }
+  .nav-btn:hover { background: var(--subtle); color: var(--text); }
+  .nav-btn.active { background: var(--accent-soft); color: var(--accent); }
+  .nav-left { display: flex; align-items: center; gap: 10px; }
+  .badge {
+    font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: var(--subtle); color: var(--muted);
+  }
+  .nav-btn.active .badge { background: var(--accent); color: #fff; }
+
+  .sidebar-footer {
+    margin-top: auto;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--subtle);
+    border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .chrome-row { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+
+  /* Main content */
+  main { flex: 1; padding: 28px 34px; max-width: 1280px; width: 100%; }
+  .page-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    margin-bottom: 24px; flex-wrap: wrap;
+  }
+  .page-title { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.4px; }
+  .page-sub { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  .head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    border: 1px solid transparent; border-radius: 9px;
+    padding: 8px 14px; font: inherit; font-weight: 600; font-size: 13px;
+    cursor: pointer; transition: all .15s; text-decoration: none;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-claude { background: var(--claude); color: #fff; }
+  .btn-claude:hover { filter: brightness(1.06); }
+  .btn-codex { background: var(--codex); color: #fff; }
+  .btn-codex:hover { filter: brightness(1.06); }
+  .btn-ghost { background: var(--card); color: var(--text); border-color: var(--border); }
+  .btn-ghost:hover { background: var(--subtle); }
+  .btn-danger { background: transparent; color: var(--err); border-color: transparent; padding: 6px 8px; }
+  .btn-danger:hover { background: var(--err-soft); }
+  .btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+  .btn:disabled { opacity: .6; cursor: wait; }
+
+  /* Pills */
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.err { background: var(--err-soft); color: var(--err); }
+  .pill.info { background: var(--accent-soft); color: var(--accent); }
+
+  /* Account Cards */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 18px; box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 14px;
+    transition: transform .15s, border-color .15s;
+  }
+  .card:hover { border-color: #cbd5e1; }
+  [data-theme="dark"] .card:hover { border-color: #36415c; }
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .card-id { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .icon-box {
+    width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0;
+    display: grid; place-items: center; font-weight: 800; font-size: 15px;
+  }
+  .icon-box.claude { background: var(--claude-soft); color: var(--claude); }
+  .icon-box.codex { background: var(--codex-soft); color: var(--codex); }
+  .icon-box.gemini { background: var(--gemini-soft); color: var(--gemini); }
+  .card-title { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Allowances */
+  .meters {
+    background: var(--subtle); border-radius: 12px; padding: 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .meter-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; }
+  .meter-label { color: var(--muted); font-weight: 600; }
+  .meter-val { font-weight: 700; }
+  .meter-reset { font-weight: 500; color: var(--muted); margin-left: 4px; }
+  .track { height: 7px; border-radius: 999px; background: var(--border); overflow: hidden; }
+  .fill { height: 100%; border-radius: 999px; background: var(--ok); transition: width .35s ease; }
+  .fill.warn { background: var(--warn); }
+  .fill.err { background: var(--err); }
+
+  .auth-banner {
+    background: var(--accent-soft); color: var(--accent); border-radius: 10px;
+    padding: 10px 12px; font-size: 12px; font-weight: 600;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .card-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+
+  /* Tabs list & Chat */
+  .panel {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 18px; box-shadow: var(--shadow);
+  }
+  .search {
+    width: 100%; max-width: 340px; padding: 9px 13px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit;
+  }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .tab-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 13px 15px; border-radius: 12px; background: var(--subtle); border: 1px solid var(--border);
+  }
+  .tab-url { font-size: 12px; color: var(--muted); word-break: break-all; }
+  .view { display: none; }
+  .view.active { display: block; }
+
+  .chat-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; }
+  @media (max-width: 900px) {
+    body { flex-direction: column; }
+    aside { width: 100%; height: auto; position: static; }
+    .chat-grid { grid-template-columns: 1fr; }
+  }
+  .msg-bar { display: flex; gap: 8px; margin-top: 12px; }
+  .msg-bar input { flex: 1; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--subtle); color: var(--text); font: inherit; }
+  .toast {
+    position: fixed; bottom: 22px; right: 22px;
+    background: var(--text); color: var(--bg);
+    padding: 11px 16px; border-radius: 11px; font-weight: 600; font-size: 13px;
+    box-shadow: 0 12px 30px rgba(0,0,0,.22); display: none; z-index: 100;
+  }
+  .empty { color: var(--muted); padding: 14px 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <div class="brand-mark">K</div>
+      <div>
+        <div class="brand-name">Kapyari Hub</div>
+        <div class="brand-sub">Multi-Account Agent Bridge</div>
+      </div>
+    </div>
+
+    <button class="nav-btn active" data-view="accounts" onclick="switchView('accounts')">
+      <span class="nav-left">Accounts &amp; Limits</span>
+      <span id="nav-accounts" class="badge">0</span>
+    </button>
+    <button class="nav-btn" data-view="tabs" onclick="switchView('tabs')">
+      <span class="nav-left">Chrome Tabs</span>
+      <span id="nav-tabs" class="badge">0</span>
+    </button>
+    <button class="nav-btn" data-view="chat" onclick="switchView('chat')">
+      <span class="nav-left">Agent Chat &amp; Tasks</span>
+      <span id="nav-chat" class="badge">0</span>
+    </button>
+
+    <div class="sidebar-footer">
+      <div class="chrome-row">
+        <span id="chrome-dot" class="dot"></span>
+        <span id="chrome-label">Chrome Offline</span>
+      </div>
+      <div id="chrome-detail" class="brand-sub">Click Connect to share all open tabs.</div>
+      <div style="display:flex;gap:6px">
+        <button id="btn-connect" class="btn btn-primary btn-sm" style="flex:1">Connect Chrome</button>
+        <button id="btn-theme" class="btn btn-ghost btn-sm" title="Toggle theme">Theme</button>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ACCOUNTS VIEW -->
+    <section id="view-accounts" class="view active">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Accounts &amp; Allowances</h1>
+          <p class="page-sub">Connect multiple Claude and GPT accounts once — no logging out, all sharing your Chrome.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-claude" onclick="addAccount('claude')">+ Add Claude Account</button>
+          <button class="btn btn-codex" onclick="addAccount('codex')">+ Add Codex / GPT</button>
+        </div>
+      </div>
+      <div id="profiles" class="grid"></div>
+    </section>
+
+    <!-- CHROME TABS VIEW -->
+    <section id="view-tabs" class="view">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Open Chrome Tabs</h1>
+          <p class="page-sub">Every connected agent sees all tabs automatically and can claim or share them.</p>
+        </div>
+        <input id="tab-search" class="search" placeholder="Filter tabs by title or URL…" oninput="renderTabs()">
+      </div>
+      <div class="panel">
+        <div id="tabs" class="list"><div class="empty">Click "Connect Chrome" in the sidebar to see all open tabs.</div></div>
+      </div>
+    </section>
+
+    <!-- CHAT & TASKS VIEW -->
+    <section id="view-chat" class="view">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Agent Chat &amp; Handoffs</h1>
+          <p class="page-sub">Coordinate work and pass tabs between Claude, Codex, and Antigravity.</p>
+        </div>
+      </div>
+      <div class="chat-grid">
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:12px">Messages</div>
+          <div id="feed" class="list" style="max-height:380px;overflow:auto"><div class="empty">No messages yet.</div></div>
+          <div class="msg-bar">
+            <input id="msg-to" value="all" style="max-width:120px" placeholder="To">
+            <input id="msg-text" placeholder="Message your agents…">
+            <button id="btn-send" class="btn btn-primary">Send</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:12px">Shared Task Board</div>
+          <div id="tasks" class="list" style="max-height:430px;overflow:auto"><div class="empty">No tasks yet.</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+const token = document.querySelector('meta[name="hub-token"]')?.content || '';
+let lastData = null;
+
+// Theme persistence
+const savedTheme = localStorage.getItem('kch_theme') || 'light';
+document.documentElement.setAttribute('data-theme', savedTheme);
+document.getElementById('btn-theme').onclick = () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('kch_theme', next);
+};
+
+function switchView(name) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('view-' + name).classList.add('active');
+  document.querySelector(`.nav-btn[data-view="${name}"]`).classList.add('active');
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window._t);
+  window._t = setTimeout(() => { el.style.display = 'none'; }, 3800);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) },
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || 'Request failed');
+  return d;
+}
+
+function formatReset(iso) {
+  if (!iso) return '';
+  const diff = new Date(iso).getTime() - Date.now();
+  if (Number.isNaN(diff)) return '';
+  if (diff <= 0) return 'Reset';
+  const mins = Math.round(diff / 60000);
+  if (mins < 60) return `${mins}m left`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 48) return `${hrs}h ${mins % 60}m`;
+  return `${Math.floor(hrs / 24)}d ${hrs % 24}h`;
+}
+
+function fillClass(pct) { return pct >= 85 ? 'err' : pct >= 60 ? 'warn' : ''; }
+
+function providerIcon(p) {
+  if (p === 'claude') return '✦';
+  if (p === 'codex') return '◎';
+  return '◆';
+}
+
+function renderUsage(p) {
+  if (p.provider !== 'claude') {
+    return `<div class="meters">
+      <div class="meter-label">${p.signedIn ? 'Ready — shares your Chrome tabs automatically' : 'Click Sign In to connect this account in your browser'}</div>
+    </div>`;
+  }
+  const u = p.usage;
+  if (!u || (!u.five_hour && !u.weekly)) {
+    return `<div class="meters">
+      <div class="meter-label">${p.signedIn ? '5-hour & weekly bars appear once this profile is used.' : 'Sign in to view 5-hour & weekly allowances.'}</div>
+    </div>`;
+  }
+  const fh = u.five_hour;
+  const wk = u.weekly;
+  const fhPct = fh ? (fh.resets_at && new Date(fh.resets_at) <= Date.now() ? 0 : Math.round(fh.percent || 0)) : null;
+  const wkPct = wk ? (wk.resets_at && new Date(wk.resets_at) <= Date.now() ? 0 : Math.round(wk.percent || 0)) : null;
+
+  return `<div class="meters">
+    ${fhPct !== null ? `<div>
+      <div class="meter-head">
+        <span class="meter-label">5-Hour Limit</span>
+        <span class="meter-val">${fhPct}%<span class="meter-reset">${esc(formatReset(fh.resets_at))}</span></span>
+      </div>
+      <div class="track"><div class="fill ${fillClass(fhPct)}" style="width:${fhPct}%"></div></div>
+    </div>` : ''}
+    ${wkPct !== null ? `<div>
+      <div class="meter-head">
+        <span class="meter-label">Weekly Limit</span>
+        <span class="meter-val">${wkPct}%<span class="meter-reset">${esc(formatReset(wk.resets_at))}</span></span>
+      </div>
+      <div class="track"><div class="fill ${fillClass(wkPct)}" style="width:${wkPct}%"></div></div>
+    </div>` : ''}
+  </div>`;
+}
+
+function renderTabs() {
+  if (!lastData) return;
+  const q = (document.getElementById('tab-search').value || '').toLowerCase();
+  const tabs = (lastData.tabs || []).filter(t => !q || t.title.toLowerCase().includes(q) || t.url.toLowerCase().includes(q));
+  document.getElementById('tabs').innerHTML = tabs.length
+    ? tabs.map(t => {
+        const chip = t.mode === 'exclusive'
+          ? `<span class="pill err">Claimed: ${esc(t.owner)}</span>`
+          : t.mode === 'shared'
+          ? `<span class="pill warn">Shared: ${esc(t.collaborators.join(', '))}</span>`
+          : `<span class="pill ok">Free</span>`;
+        return `<div class="tab-row">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>[${esc(t.tab_id)}] ${esc(t.title)}</strong> ${chip}
+            </div>
+            <div class="tab-url">${esc(t.url)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="btn btn-ghost btn-sm" onclick="focusTab('${esc(t.tab_id)}')">Focus</button>
+            ${t.mode !== 'free' ? `<button class="btn btn-ghost btn-sm" onclick="releaseTab('${esc(t.tab_id)}')">Release</button>` : ''}
+          </div>
+        </div>`;
+      }).join('')
+    : '<div class="empty">No matching tabs. Click "Connect Chrome" in the sidebar if not connected.</div>';
+}
+
+async function refresh() {
+  try {
+    const d = await api('/api/dashboard');
+    lastData = d;
+
+    // Sidebar Chrome status
+    const dot = document.getElementById('chrome-dot');
+    const lbl = document.getElementById('chrome-label');
+    const det = document.getElementById('chrome-detail');
+    if (d.chrome.connected) {
+      dot.className = 'dot ok';
+      lbl.textContent = 'Chrome Connected';
+      det.textContent = `${d.tabs.length} open tab(s) shared`;
+      document.getElementById('btn-connect').textContent = 'Reconnect';
+    } else {
+      dot.className = 'dot';
+      lbl.textContent = 'Chrome Not Connected';
+      det.textContent = 'Click Connect to attach all tabs.';
+      document.getElementById('btn-connect').textContent = 'Connect Chrome';
+    }
+
+    const activeMap = new Map((d.agents || []).map(a => [a.id, a]));
+    const profiles = d.profiles || [];
+    document.getElementById('nav-accounts').textContent = profiles.length;
+    document.getElementById('nav-tabs').textContent = d.tabs.length;
+    document.getElementById('nav-chat').textContent = (d.feed || []).length;
+
+    document.getElementById('profiles').innerHTML = profiles.map(p => {
+      const live = activeMap.get(p.id);
+      const waiting = p.auth_flow?.status === 'waiting';
+      const statusPill = waiting
+        ? '<span class="pill info">Signing in…</span>'
+        : live?.active
+        ? '<span class="pill ok">Active</span>'
+        : p.signedIn
+        ? '<span class="pill ok">Connected</span>'
+        : '<span class="pill warn">Not Signed In</span>';
+
+      return `<div class="card">
+        <div class="card-top">
+          <div class="card-id">
+            <div class="icon-box ${esc(p.provider)}">${providerIcon(p.provider)}</div>
+            <div style="min-width:0">
+              <div class="card-title">${esc(p.label)}</div>
+              <div class="card-sub">${esc(p.email || (p.signedIn ? 'Authenticated' : 'Ready to connect'))}</div>
+            </div>
+          </div>
+          ${statusPill}
+        </div>
+        ${renderUsage(p)}
+        ${waiting ? `<div class="auth-banner">
+          <span>Finish sign-in in your browser…</span>
+          ${p.auth_flow.url ? `<a class="btn btn-primary btn-sm" href="${esc(p.auth_flow.url)}" target="_blank">Open Login</a>` : ''}
+        </div>` : ''}
+        <div class="card-foot">
+          ${p.provider !== 'gemini' ? `
+            <button class="btn ${p.signedIn ? 'btn-ghost' : 'btn-' + esc(p.provider)} btn-sm" ${waiting ? 'disabled' : ''} onclick="signIn('${esc(p.id)}')">
+              ${waiting ? 'Waiting…' : p.signedIn ? 'Switch Account' : 'Sign In'}
+            </button>
+            ${p.signedIn ? `<button class="btn btn-ghost btn-sm" onclick="openAgent('${esc(p.id)}')">Launch CLI</button>` : ''}
+          ` : `<span class="card-sub">Built into Antigravity</span>`}
+          ${!p.is_default ? `<button class="btn btn-danger btn-sm" style="margin-left:auto" onclick="removeAcc('${esc(p.id)}')">Remove</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+
+    renderTabs();
+
+    document.getElementById('feed').innerHTML = d.feed.length
+      ? [...d.feed].reverse().map(m => `<div class="tab-row"><div><strong>${esc(m.from)} → ${esc(m.to)}</strong><div>${esc(m.message)}</div><div class="tab-url">${esc(m.time)}</div></div></div>`).join('')
+      : '<div class="empty">No messages yet.</div>';
+
+    document.getElementById('tasks').innerHTML = d.board.length
+      ? [...d.board].reverse().map(t => `<div class="tab-row"><div><strong>#${t.id} ${esc(t.title)}</strong> <span class="pill info">${esc(t.status)}</span><div>${esc(t.details)}</div></div></div>`).join('')
+      : '<div class="empty">No shared tasks yet.</div>';
+  } catch (e) {
+    document.getElementById('chrome-detail').textContent = 'Hub offline — reopen Kapyari Agent Hub.';
+  }
+}
+
+window.addAccount = async (provider) => {
+  try {
+    const r = await api('/api/profiles/add', { method: 'POST', body: JSON.stringify({ provider }) });
+    toast(`Added ${r.profile.label}. Click "Sign In" to connect.`);
+    refresh();
+  } catch (e) { toast(e.message); }
+};
+
+window.signIn = async (id) => {
+  try {
+    const r = await api('/api/profiles/launch', { method: 'POST', body: JSON.stringify({ id, mode: 'login' }) });
+    toast(r.message);
+    refresh();
+  } catch (e) { toast(e.message); }
+};
+
+window.openAgent = async (id) => {
+  try {
+    const r = await api('/api/profiles/launch', { method: 'POST', body: JSON.stringify({ id, mode: 'launch' }) });
+    toast(r.message);
+  } catch (e) { toast(e.message); }
+};
+
+window.removeAcc = async (id) => {
+  if (!confirm(`Remove ${id}?`)) return;
+  await api('/api/profiles/remove', { method: 'POST', body: JSON.stringify({ id }) });
+  toast(`Removed ${id}`);
+  refresh();
+};
+
+window.focusTab = async (tab_id) => {
+  await api('/api/call', { method: 'POST', body: JSON.stringify({ who: 'dashboard', name: 'browser_focus_tab', args: { tab_id } }) });
+};
+
+window.releaseTab = async (tab_id) => {
+  await api('/api/call', { method: 'POST', body: JSON.stringify({ who: 'dashboard', name: 'tab_release', args: { tab_id } }) });
+  refresh();
+};
+
+document.getElementById('btn-connect').onclick = async () => {
+  toast('Connecting to Chrome…');
+  try {
+    const r = await api('/api/chrome/connect', { method: 'POST', body: JSON.stringify({ force: true }) });
+    toast(`Connected! ${r.tabs.length} open Chrome tabs shared.`);
+  } catch (e) { toast(e.message); }
+  refresh();
+};
+
+document.getElementById('btn-send').onclick = async () => {
+  const to = document.getElementById('msg-to').value.trim() || 'all';
+  const message = document.getElementById('msg-text').value.trim();
+  if (!message) return;
+  await api('/api/call', { method: 'POST', body: JSON.stringify({ who: 'dashboard', name: 'team_post', args: { to, message } }) });
+  document.getElementById('msg-text').value = '';
+  refresh();
+};
+
+refresh();
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>
