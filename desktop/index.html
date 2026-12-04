@@ -4,30 +4,90 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AgentDock</title>
-  <link rel="icon" href="/desktop/favicon.png?v=25" />
-  <link rel="stylesheet" href="/desktop/app.css?v=25" />
-  <link rel="stylesheet" href="/desktop/app-light.css?v=25" />
+  <link rel="icon" href="/desktop/favicon.png?v=32" />
+  <link rel="stylesheet" href="/desktop/app.css?v=32" />
+  <link rel="stylesheet" href="/desktop/app-light.css?v=32" />
 </head>
 <body>
   <script>if (window.chrome && window.chrome.webview) document.documentElement.classList.add('native');
     try { var kp = JSON.parse(localStorage.getItem('kh.prefs') || '{}'); var lt = kp.theme === 'light' || (kp.theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches); document.documentElement.dataset.theme = lt ? 'light' : 'dark'; if (kp.lessMotion) document.documentElement.classList.add('less-motion'); } catch (e) {}</script>
   <div class="splash" id="splash" aria-hidden="true">
     <div class="sp-core">
-      <img class="sp-icon" src="/desktop/icon.png?v=25" alt="" />
-      <div class="sp-word">AgentDock</div>
-      <div class="sp-line"><i></i></div>
+      <div class="sp-stage" id="sp-stage"><span class="sp-ring"></span></div>
+      <div class="sp-word" id="sp-word">AgentDock</div>
     </div>
     <div class="sp-foot">Kapyari Labs</div>
   </div>
+  <script>
+  /* Splash: the logo is cut into its four coloured pieces, which fly in from the corners, bounce and click together. */
+  (function () {
+    var sp = document.getElementById('splash'), stage = document.getElementById('sp-stage'), word = document.getElementById('sp-word');
+    if (!sp) return;
+    var calm = document.documentElement.classList.contains('less-motion');
+    word.innerHTML = word.textContent.split('').map(function (ch, i) { return '<i style="--i:' + i + '">' + ch + '</i>'; }).join('');
+    var img = new Image();
+    img.onload = function () {
+      var N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+      var g = c.getContext('2d'); g.drawImage(img, 0, 0, N, N);
+      var src = g.getImageData(0, 0, N, N), d = src.data, lab = new Int8Array(N * N).fill(-1), alpha = new Uint8Array(N * N);
+      for (var p = 0; p < N * N; p++) {
+        var r = d[p * 4], gg = d[p * 4 + 1], b = d[p * 4 + 2], a = d[p * 4 + 3]; alpha[p] = a;
+        if (a < 10) continue;
+        var mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), sat = mx ? (mx - mn) / mx : 0;
+        if (sat < 0.4 || mx < 90) continue;
+        var h; if (mx === r) h = ((gg - b) / (mx - mn) + 6) % 6; else if (mx === gg) h = (b - r) / (mx - mn) + 2; else h = (r - gg) / (mx - mn) + 4; h *= 60;
+        lab[p] = h >= 180 && h < 280 ? 0 : h >= 80 && h < 180 ? 1 : (h >= 320 || h < 28) ? 2 : h >= 28 && h < 80 ? 3 : -1;
+      }
+      // Dark bits (eyes, the grooves between pieces) take the colour of the piece around them.
+      for (var pass = 0; pass < 24; pass++) {
+        var changed = 0, next = lab.slice();
+        for (var y = 1; y < N - 1; y++) for (var x = 1; x < N - 1; x++) {
+          var q = y * N + x; if (lab[q] >= 0 || alpha[q] < 10) continue;
+          var n = lab[q - 1] >= 0 ? lab[q - 1] : lab[q + 1] >= 0 ? lab[q + 1] : lab[q - N] >= 0 ? lab[q - N] : lab[q + N];
+          if (n >= 0) { next[q] = n; changed++; }
+        }
+        lab = next; if (!changed) break;
+      }
+      var from = [[-1, -1, -28], [1, -1, 24], [-1, 1, 22], [1, 1, -26]];
+      for (var k = 0; k < 4; k++) {
+        var cv = document.createElement('canvas'); cv.width = cv.height = N; cv.className = 'sp-piece';
+        var cx = cv.getContext('2d'), out = cx.createImageData(N, N), o = out.data;
+        for (var p2 = 0; p2 < N * N; p2++) if (lab[p2] === k) { o[p2 * 4] = d[p2 * 4]; o[p2 * 4 + 1] = d[p2 * 4 + 1]; o[p2 * 4 + 2] = d[p2 * 4 + 2]; o[p2 * 4 + 3] = d[p2 * 4 + 3]; }
+        cx.putImageData(out, 0, 0);
+        stage.appendChild(cv);
+        if (calm || !cv.animate) continue;
+        var fx = from[k][0] * 92, fy = from[k][1] * 92, rot = from[k][2];
+        cv.animate([
+          { transform: 'translate(' + fx + 'px,' + fy + 'px) rotate(' + rot + 'deg) scale(.55)', opacity: 0 },
+          { offset: .5, transform: 'translate(' + (-fx * .07) + 'px,' + (-fy * .07) + 'px) rotate(' + (-rot * .1) + 'deg) scale(1.04)', opacity: 1 },
+          { offset: .76, transform: 'translate(' + (fx * .025) + 'px,' + (fy * .025) + 'px) rotate(' + (rot * .03) + 'deg) scale(.99)', opacity: 1 },
+          { transform: 'none', opacity: 1 }
+        ], { duration: 760, delay: 80 + k * 95, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' });
+      }
+      if (!calm && stage.animate) {
+        stage.animate([{ transform: 'scale(1)' }, { transform: 'scale(.94)', offset: .35 }, { transform: 'scale(1.06)', offset: .7 }, { transform: 'scale(1)' }], { duration: 380, delay: 1060, easing: 'ease-out' });
+        setTimeout(function () { sp.classList.add('snap'); }, 1080);
+      } else sp.classList.add('snap');
+    };
+    img.onerror = function () { sp.classList.add('snap'); };
+    img.src = '/desktop/splash-pieces.png?v=32';
+  })();
+  </script>
   <header class="top drag" id="top">
     <div class="top-left">
       <button class="icon-btn" id="side-toggle" title="Show or hide chats" type="button"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></svg></button>
-      <span class="brand"><img src="/desktop/icon.png?v=25" alt="" />AgentDock</span>
+      <span class="brand"><img src="/desktop/icon.png?v=32" alt="" />AgentDock</span>
     </div>
     <div class="bar-title" id="bar-title"></div>
     <div class="top-right">
       <button class="top-search" id="open-search" type="button" title="Search (Ctrl K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
-      <button class="chrome-btn" id="chrome-btn" type="button" title="Let agents use your Chrome"><img src="https://cdn.simpleicons.org/googlechrome/9ca3af" alt="" /><span id="chrome-lbl">Connect Chrome</span></button>
+      <div class="busing" id="busing"></div>
+      <div class="brs" id="brs"><span class="brs-l">Browsers</span>
+        <button class="br-i" id="chrome-btn" type="button" title="Chrome: click to connect"><img src="/desktop/brand/googlechrome.svg" alt="Chrome" /></button>
+        <button class="br-i soon" data-br-soon="Firefox" type="button" title="Firefox: coming soon"><img src="/desktop/brand/firefox.svg" alt="Firefox" /></button>
+        <button class="br-i soon" data-br-soon="Opera" type="button" title="Opera: coming soon"><img src="/desktop/brand/opera.svg" alt="Opera" /></button>
+        <button class="br-i soon" data-br-soon="Edge" type="button" title="Edge: coming soon"><img src="/desktop/brand/microsoftedge.svg" alt="Edge" /></button>
+      </div>
       <button class="icon-btn" id="open-settings" title="Settings (Ctrl ,)" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       <button class="icon-btn" id="toggle-panel" title="Context, changes and browser" type="button"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M14.5 4.5v15"/></svg></button>
       <div class="win hidden" id="win">
@@ -90,9 +150,10 @@
   <div class="toasts" id="toasts"></div>
 
   <script>window['__HUB' + '_TOKEN__'] = "__HUB_TOKEN__";</script>
-  <script src="/desktop/bg-waves.js?v=25"></script>
-  <script src="/desktop/logos.js?v=25"></script>
-  <script src="/desktop/i18n.js?v=25"></script>
-  <script src="/desktop/app.js?v=25"></script>
+  <script src="/desktop/bg-waves.js?v=32"></script>
+  <script src="/desktop/logos.js?v=32"></script>
+  <script src="/desktop/i18n.js?v=32"></script>
+  <script src="/desktop/tour.js?v=32"></script>
+  <script src="/desktop/app.js?v=32"></script>
 </body>
 </html>

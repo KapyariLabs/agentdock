@@ -119,7 +119,17 @@ function save(s) { fs.writeFileSync(storePath, JSON.stringify(s, null, 2), { mod
 // Claude Code and Codex are already on this PC: the API-key versions reuse them (set from profiles.mjs).
 let reuseFinders = {};
 export function setReuseFinders(f) { reuseFinders = f || {}; }
+const cliCache = new Map(); // def.exe -> { r, at }: where.exe is slow and blocks, so remember the answer for a minute
 function resolveCli(def) {
+  const key = def.reuse || def.exe;
+  const hit = cliCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.r ? 300_000 : 60_000)) return hit.r;
+  const r = resolveCliSlow(def);
+  cliCache.set(key, { r, at: Date.now() });
+  return r;
+}
+export function forgetCli() { cliCache.clear(); }
+function resolveCliSlow(def) {
   if (def.reuse) { const exe = reuseFinders[def.reuse]?.(); return exe ? { exe, pre: [] } : null; }
   const tryShim = (shim) => {
     if (!has(shim)) return null;
@@ -257,7 +267,7 @@ export async function setupExtra(id, force = false) {
     if (installing.has(id)) return { message: 'Still installing…' };
     installing.set(id, true);
     try { await install(d); } finally { installing.delete(id); }
-    cli = resolveCli(d);
+    cliCache.clear(); cli = resolveCli(d);
     if (!cli) throw new Error(`Couldn't install ${d.name}.`);
   }
   // No terminal windows, ever: coding apps sign in with a key typed into AgentDock.

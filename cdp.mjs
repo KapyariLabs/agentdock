@@ -249,7 +249,14 @@ export class ChromeCDP {
       this.pending.delete(msg.id);
       clearTimeout(p.timer);
       if (msg.error) {
-        p.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        const text = msg.error.message || JSON.stringify(msg.error);
+        // The tab closed under us: forget its old link so the next call attaches fresh.
+        if (p.sessionId && /No (target|session) with given id/i.test(text)) {
+          const tid = this.sessionToTarget.get(p.sessionId);
+          this.sessionToTarget.delete(p.sessionId);
+          if (tid && this.sessions.get(tid) === p.sessionId) this.sessions.delete(tid);
+        }
+        p.reject(new Error(text));
       } else {
         p.resolve(msg.result || {});
       }
@@ -335,7 +342,7 @@ export class ChromeCDP {
         this.pending.delete(id);
         reject(new Error(`CDP timeout on ${method}`));
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, sessionId });
       try {
         this.ws.send(JSON.stringify(payload));
       } catch (err) {

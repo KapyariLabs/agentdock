@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.3.0
+
+- Kapyari account: sign in with Google, Steam, X or email (Apple and Discord coming) so Pro and your settings follow you to every PC and the phone app. Sign-in happens in your own browser; AgentDock never sees your password.
+- Browsers bar at the top: Chrome connects with one click (Firefox, Opera and Edge coming). When an agent is using a browser a pill says so, with a View button for the live picture.
+- Agents list: white status on black with a neon edge (green ready, amber at a limit, red signed out). A working agent's edge runs round in a loop, and it shows how many chats it is busy in.
+- Live status says what the agent is thinking or doing, not just "Working".
+- New working animation: four dots in the logo colours that turn and snap into squares.
+- Queued messages sit in a slim tray on top of the message box, with Edit, Send now and Remove.
+- Opening a chat: a quick logo bounce, then the side panel slides in. The side panel only shows when a chat is open.
+- Message buttons moved to the right. Quick tooltips instead of the slow browser ones.
+- Renaming a chat no longer cuts the box off on the left.
+- Fixed short freezes: the hub no longer re-runs slow app lookups on every request, and long chats no longer redraw all their text every second.
+
 ## v1.2.0
 
 - Sidebar: one clean row per agent instead of a cluster of circles. Cleaner chat rows with clear archive and delete icons on hover.

@@ -208,7 +208,7 @@ export function installFeatures(ctx) {
     const u = await run('gh', ['api', 'user', '--jq', '.login + "|" + (.name // "") + "|" + .avatar_url'], { timeout: 15000 });
     const [login, name, avatar] = u.ok ? u.out.trim().split('|') : [];
     if (login && !ghGitSet) { ghGitSet = true; run('gh', ['auth', 'setup-git'], { timeout: 20000 }); }
-    return { installed: true, version: v.out.split('\n')[0], signedIn: Boolean(login), login: login || '', name: name || '', avatar: avatar || '', pending: ghLogin && !ghLogin.done ? { code: ghLogin.code, url: 'https://github.com/login/device' } : null };
+    return { installed: true, version: v.out.split('\n')[0], signedIn: Boolean(login), login: login || '', name: name || '', avatar: avatar || '', pending: ghLogin && !ghLogin.done && ghLogin.code ? { code: ghLogin.code, url: 'https://github.com/login/device' } : null };
   }
   async function gitStatus(folder) {
     const s = await run('git', ['status', '--porcelain=v1', '-b'], { cwd: folder, timeout: 20000 });
@@ -510,11 +510,12 @@ export function installFeatures(ctx) {
       return { installing: true };
     },
     '/api/github/login': async () => {
-      if (ghLogin && !ghLogin.done) return { code: ghLogin.code, url: 'https://github.com/login/device' };
+      if (ghLogin && !ghLogin.done && ghLogin.code) return { code: ghLogin.code, url: 'https://github.com/login/device' };
+      if (ghLogin && !ghLogin.done) { try { killTree(ghLogin.proc); } catch {} ghLogin = null; }
       const proc = spawn(ghExe(), ['auth', 'login', '--web', '--hostname', 'github.com', '--git-protocol', 'https', '--skip-ssh-key'], { windowsHide: true, env: { ...process.env, GH_BROWSER: 'none', BROWSER: 'none' } });
       ghLogin = { proc, code: '', done: false, out: '' };
       const me = ghLogin;
-      const onData = (b) => { me.out += b.toString(); const m = me.out.match(/one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i); if (m) me.code = m[1]; if (/Press Enter/i.test(me.out)) { try { proc.stdin.write('\n'); } catch {} } };
+      const onData = (b) => { me.out += b.toString(); const m = me.out.match(/one-time code[^A-Z0-9]{0,6}([A-Z0-9]{4}-[A-Z0-9]{4})/i); if (m) me.code = m[1]; if (/Press Enter/i.test(me.out)) { try { proc.stdin.write('\n'); } catch {} } };
       proc.stdout.on('data', onData); proc.stderr.on('data', onData);
       // When sign-in finishes, let git use it too, so pushes never pop up a separate GitHub window.
       proc.on('exit', (code) => { me.done = true; if (code === 0) run('gh', ['auth', 'setup-git'], { timeout: 20000 }); });

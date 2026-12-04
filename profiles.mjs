@@ -62,7 +62,14 @@ export function getAgentColor(id) {
 }
 
 setTimeout(() => setReuseFinders({ claude: () => findClaudeExe(), codex: () => findCodexExe() }), 0);
+// Found once and kept: these lookups walk folders or start PowerShell, which froze the hub (and the app) for a second or two.
+let claudeExeCache = null;
 function findClaudeExe() {
+  if (claudeExeCache && (claudeExeCache.exe === 'claude' ? Date.now() - claudeExeCache.at < 60_000 : fs.existsSync(claudeExeCache.exe))) return claudeExeCache.exe;
+  claudeExeCache = { exe: findClaudeExeSlow(), at: Date.now() };
+  return claudeExeCache.exe;
+}
+function findClaudeExeSlow() {
   const base = path.join(
     process.env.LOCALAPPDATA || '',
     'Claude-Data',
@@ -90,10 +97,10 @@ function findClaudeExe() {
   return 'claude';
 }
 
-let codexExeCache = null;
+let codexExeCache = null, codexExeAt = 0;
 function findCodexExe() {
-  if (codexExeCache && fs.existsSync(codexExeCache)) return codexExeCache;
-  codexExeCache = findCodexExeSlow();
+  if (codexExeCache && (codexExeCache === 'codex' ? Date.now() - codexExeAt < 300_000 : fs.existsSync(codexExeCache))) return codexExeCache;
+  codexExeCache = findCodexExeSlow(); codexExeAt = Date.now();
   return codexExeCache;
 }
 
@@ -109,6 +116,16 @@ function findCodexExeSlow() {
     }
   } catch {}
   return 'codex';
+}
+
+// Grok keeps the models its server offers this account in ~/.grok/models_cache.json; read it so new ones show up by themselves.
+function grokModels() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(home, '.grok', 'models_cache.json'), 'utf8'));
+    const list = Object.values(j.models || {}).map((m) => m.info || m).filter((m) => m && m.id && !m.hidden).map((m) => ({ id: m.id, label: m.name || m.id }));
+    if (list.length) return list;
+  } catch {}
+  return [{ id: 'grok-4.7', label: 'Grok 4.7' }];
 }
 
 function findGrokExe() {
@@ -240,7 +257,7 @@ const USAGE_TTL_MS = 60_000;
 
 async function fetchLiveClaudeUsage(id, configDir) {
   const cached = liveUsageCache.get(id);
-  if (cached && Date.now() - cached.fetchedAt < USAGE_TTL_MS) {
+  if (cached && (Date.now() - cached.fetchedAt < USAGE_TTL_MS || (cached.retryAt && Date.now() < cached.retryAt))) {
     return cached;
   }
 
@@ -274,6 +291,14 @@ async function fetchLiveClaudeUsage(id, configDir) {
       liveUsageCache.set(id, entry);
       return entry;
     }
+    if (res.status === 429) {
+      // Asked too often (Anthropic says when to come back, often 30-60 min). Wait that long instead of asking every
+      // minute, which only keeps the block going. Replies from the agent keep the numbers fresh meanwhile.
+      const wait = Math.min(60 * 60_000, Math.max(5 * 60_000, (Number(res.headers.get('retry-after')) || 600) * 1000));
+      const entry = { ...(cached || { usage: null, expired: false }), fetchedAt: Date.now(), retryAt: Date.now() + wait };
+      liveUsageCache.set(id, entry);
+      return entry;
+    }
     if (!res.ok) return cached || null;
     const data = await res.json();
     const fh = data.five_hour;
@@ -284,12 +309,29 @@ async function fetchLiveClaudeUsage(id, configDir) {
       five_hour: fh ? { percent: Number(fh.utilization ?? 0), resets_at: fh.resets_at || null } : null,
       weekly: sd ? { percent: Number(sd.utilization ?? 0), resets_at: sd.resets_at || null } : null,
     };
-    const entry = { fetchedAt: Date.now(), usage, expired: false };
+    const entry = { fetchedAt: Date.now(), usage: newer(usage, cached?.usage), expired: false };
     liveUsageCache.set(id, entry);
     return entry;
   } catch {
     return cached || null;
   }
+}
+
+const newer = (a, b) => (!b || (a && (a.fetched_at || 0) >= (b.fetched_at || 0)) ? a : b);
+const pct = (x) => Math.round(Number(x || 0) * 1000) / 10;
+// Claude Code reports exact 5-hour and weekly use with every reply (rate_limit_event). Use it straight away.
+function noteRunUsage(id, info) {
+  const w = info?.unifiedWindows;
+  if (!id || !w) return;
+  const at = (t) => (t ? new Date(Number(t) * 1000).toISOString() : null);
+  const usage = {
+    fetched_at: Date.now(),
+    live: true,
+    five_hour: w.five_hour ? { percent: pct(w.five_hour.utilization), resets_at: at(w.five_hour.resetsAt) } : null,
+    weekly: w.seven_day ? { percent: pct(w.seven_day.utilization), resets_at: at(w.seven_day.resetsAt) } : null,
+  };
+  const cached = liveUsageCache.get(id);
+  liveUsageCache.set(id, { ...(cached || {}), fetchedAt: cached?.fetchedAt || 0, usage, expired: false, stale: false });
 }
 
 export async function refreshLiveUsage(profiles) {
@@ -302,8 +344,7 @@ export async function refreshLiveUsage(profiles) {
         p.tokenExpired = true;
         p.usage = null; // Never show stale cached percentages when token is expired
       } else if (live.usage && !p.tokenExpired) {
-        p.tokenExpired = false;
-        p.usage = live.usage;
+        p.usage = newer(live.usage, p.usage);
       }
     })
   );
@@ -656,7 +697,7 @@ export function getModels() {
       efforts: effortList(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
     },
     grok: {
-      models: [{ id: '', label: 'Default' }, { id: 'grok-4.7', label: 'Grok 4.7' }],
+      models: [{ id: '', label: 'Default' }, ...grokModels()],
       efforts: effortList(['low', 'medium', 'high']),
     },
     ...extraModels(),
@@ -833,7 +874,7 @@ function codexImages(home, thread, since) {
 
 export async function runAgentChat(id, prompt, opts = {}) {
   if (typeof opts === 'string' || opts === null) opts = { sessionId: opts };
-  const { sessionId = null, model = '', effort = '', work = false, cwd: reqCwd = '', onStep = null, onProc = null, onSession = null, onText = null, onPlan = null, hubSession = '', talkOnly = false, dirs = null, images: attach = [] } = opts;
+  const { sessionId = null, model = '', effort = '', work = false, cwd: reqCwd = '', onStep = null, onProc = null, onSession = null, onText = null, onThought = null, onPlan = null, hubSession = '', talkOnly = false, dirs = null, images: attach = [] } = opts;
   const plan = (items) => { if (onPlan && Array.isArray(items)) { try { onPlan(items.slice(0, 40).map((t) => ({ text: String(t.text || '').slice(0, 200), status: t.status === 'completed' || t.status === 'done' ? 'done' : t.status === 'in_progress' ? 'doing' : 'todo' })).filter((t) => t.text)); } catch {} } };
   // Tell the caller the CLI session id as soon as it's known, so a stopped or crashed run can still be resumed.
   let toldSid = sessionId;
@@ -870,7 +911,8 @@ export async function runAgentChat(id, prompt, opts = {}) {
   if (p.provider === 'claude') {
     const args = ['-p', '--output-format', 'stream-json', '--verbose'];
     if (onText) args.push('--include-partial-messages');
-    let live = '';
+    let live = '', thought = '';
+    const think = (t) => { if (!onThought || !t) return; thought = (thought + t).slice(-1500); try { onThought(thought); } catch {} };
     if (model) args.push('--model', model);
     if (okEffort && okEffort !== 'ultra') args.push('--effort', okEffort);
     if (sessionId) args.push('--resume', String(sessionId));
@@ -894,12 +936,14 @@ export async function runAgentChat(id, prompt, opts = {}) {
         ctxParts = { cached: u.cache_read_input_tokens || 0, fresh: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), output: u.output_tokens || 0 };
       }
       if (ev.type === 'result') j = ev;
+      if (ev.type === 'rate_limit_event') noteRunUsage(p.id, ev.rate_limit_info);
       if (ev.type === 'stream_event' && onText) {
         const se = ev.event || {};
-        if (se.type === 'message_start') live = '';
+        if (se.type === 'message_start') { live = ''; thought = ''; }
+        if (se.type === 'content_block_delta' && se.delta?.type === 'thinking_delta') think(se.delta.thinking || '');
         if (se.type === 'content_block_delta' && se.delta?.type === 'text_delta') { live += se.delta.text || ''; try { onText(live); } catch {} }
       }
-      if (ev.type === 'assistant') for (const c of ev.message?.content || []) if (c.type === 'tool_use') { if (c.name === 'TodoWrite') plan((c.input?.todos || []).map((t) => ({ text: t.status === 'in_progress' ? t.activeForm || t.content : t.content, status: t.status }))); else step(stepFromTool(c.name, c.input)); }
+      if (ev.type === 'assistant') for (const c of ev.message?.content || []) if (c.type === 'thinking' && c.thinking && !thought) think(c.thinking); else if (c.type === 'tool_use') { if (c.name === 'TodoWrite') plan((c.input?.todos || []).map((t) => ({ text: t.status === 'in_progress' ? t.activeForm || t.content : t.content, status: t.status }))); else step(stepFromTool(c.name, c.input)); }
     };
     const r = await runProc(findClaudeExe(), args, { cwd, env, stdin: text, timeoutMs, onLine, onProc });
     clearUsageCache(id);
@@ -921,7 +965,7 @@ export async function runAgentChat(id, prompt, opts = {}) {
     // Cards (ask_user / request_access) wait for the user, so the hub tools may take a while.
     try {
       const cfgHome = env.CODEX_HOME || p.config_dir || path.join(os.homedir(), '.codex');
-      if (/[mcp_servers.kapyari_chrome_hub]/.test(fs.readFileSync(path.join(cfgHome, 'config.toml'), 'utf8'))) common.push('-c', 'mcp_servers.kapyari_chrome_hub.tool_timeout_sec=3600', '-c', 'mcp_servers.kapyari_chrome_hub.env_vars=["AGENTDOCK_SESSION"]');
+      if (fs.readFileSync(path.join(cfgHome, 'config.toml'), 'utf8').includes('[mcp_servers.kapyari_chrome_hub]')) common.push('-c', 'mcp_servers.kapyari_chrome_hub.tool_timeout_sec=3600', '-c', 'mcp_servers.kapyari_chrome_hub.env_vars=["AGENTDOCK_SESSION"]');
     } catch {}
     // "exec resume" doesn't take --approve-for-me / --add-dir itself, so they go on "exec" before it.
     const workFlags = [];
@@ -944,6 +988,7 @@ export async function runAgentChat(id, prompt, opts = {}) {
       }
       if (ev.type === 'item.started' && it.type === 'mcp_tool_call') step(stepFromTool(`mcp__${it.server}__${it.tool}`));
       if (it.type === 'todo_list' && Array.isArray(it.items)) { const firstOpen = it.items.findIndex((t) => !t.completed); plan(it.items.map((t, i) => ({ text: t.text, status: t.completed ? 'done' : i === firstOpen ? 'in_progress' : 'todo' }))); }
+      if (it.type === 'reasoning' && (it.text || it.summary) && onThought) { try { onThought(String(it.text || (Array.isArray(it.summary) ? it.summary.map((s) => s.text || s).join(' ') : it.summary)).slice(-1500)); } catch {} }
       if (ev.type === 'item.started' && it.type === 'web_search') step(`Looking up ${String(it.query || '').slice(0, 60)}`);
     };
     const started = Date.now();

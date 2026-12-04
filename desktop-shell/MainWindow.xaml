@@ -30,9 +30,6 @@
         <Border x:Name="SplashOverlay" Background="#050507" IsHitTestVisible="False">
             <Grid>
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <Image Source="icon.png" Width="54" Height="54" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center" />
-                    <TextBlock Text="AgentDock" Foreground="#F4F4F6" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="19" FontWeight="SemiBold" Margin="0,20,0,0" HorizontalAlignment="Center" />
-                    <Border Width="120" Height="1" Margin="0,26,0,0" Background="#1FFFFFFF" HorizontalAlignment="Center" />
                     <TextBlock x:Name="SplashStatus" Text="" Visibility="Collapsed" Foreground="#7B7E8F" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" Margin="0,14,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="420" TextAlignment="Center" />
                 </StackPanel>
                 <TextBlock Text="Kapyari Labs" Foreground="#4D4F5A" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="11.5" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,30" />

@@ -10,6 +10,7 @@ import { runWebChat, builtinChatReady, chatPageIds } from './webchat.mjs';
 import { extraCatalog, addExtra, setupExtra, updateExtra } from './extra-agents.mjs';
 import { ChromeCDP, useBuiltinBrowser, builtinBrowserPort, setBrowserOrder, activePortFile } from './cdp.mjs';
 import { installFeatures } from './features.mjs';
+import { accountView, startSignIn, cancelSignIn, refresh as refreshAccount, signOut as accountSignOut, pullSettings, pushSettings } from './kapyari-account.mjs';
 import { listProfiles, refreshLiveUsage, addProfile, removeProfile, launchProfile, submitLoginCode, runAgentChat, getAgentColor, getModels, canChat, setAgentPrefs, CHROME_COLORS } from './profiles.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -136,8 +137,14 @@ export function createHub({
     x.busy = false;
   }
   const confPending = new Set();
-  const authBad = new Set();
-  const noteResult = (acct, err) => { if (!err) authBad.delete(acct); else if (/authenticat|log ?in|sign ?in|expired/i.test(err)) authBad.add(acct); };
+  // Accounts whose last run failed on a real sign-in problem. Only real auth errors count (not any reply that says
+  // "log in"), and the mark fades after 10 min or as soon as the login files change, so an agent is never stuck
+  // showing "Signed out" when its login is fine.
+  const authBadAt = new Map();
+  const AUTH_ERR = /authentication_error|authentication failed|invalid (api key|bearer|access token|x-api-key)|oauth token (has )?expired|please run .login|not logged in|login has ended|re-?authenticate|401 unauthorized|refresh token/i;
+  const credStamp = (acct) => { try { const p = listProfiles().find((y) => y.id === acct); const dir = p?.config_dir; if (!dir) return 0; return Math.max(...['.credentials.json', 'auth.json'].map((n) => { try { return fs.statSync(path.join(dir, n)).mtimeMs; } catch { return 0; } })); } catch { return 0; } };
+  const authBad = { has: (acct) => { const at = authBadAt.get(acct); if (!at) return false; if (Date.now() - at > 10 * 60_000 || credStamp(acct) > at) { authBadAt.delete(acct); return false; } return true; } };
+  const noteResult = (acct, err) => { if (!err) authBadAt.delete(acct); else if (AUTH_ERR.test(err)) authBadAt.set(acct, Date.now()); };
 
   function saveState() {
     const tmp = `${statePath}.${process.pid}.tmp`;
@@ -199,7 +206,8 @@ export function createHub({
   function serializeTab(targetId, fn) {
     const prev = tabQueues.get(targetId) || Promise.resolve();
     const next = prev.then(fn, fn);
-    const cleanup = next.finally(() => {
+    // The caller gets next's error; the queue copy must swallow it, or every failed tab call (a closed tab) is an unhandled error.
+    const cleanup = next.catch(() => {}).finally(() => {
       if (tabQueues.get(targetId) === cleanup) tabQueues.delete(targetId);
     });
     tabQueues.set(targetId, cleanup);
@@ -566,6 +574,7 @@ export function createHub({
     busySince: x.busySince || null, context: x.context || null,
     steps: x.busy ? (x.steps || []).map(stepOut) : [],
     partial: x.busy ? x.partial || '' : '',
+    thought: x.busy ? x.thought || '' : '',
     plan: x.busy ? x.plan || null : null,
     asks: cardsFor(x.id),
     compacting: Boolean(x.compacting),
@@ -780,7 +789,7 @@ export function createHub({
     x.busy = true;
     x.busySince = Date.now();
     x.steps = [];
-    x.partial = '';
+    x.partial = ''; x.thought = '';
     x.plan = null;
     x.updated = new Date().toISOString();
     saveState();
@@ -835,6 +844,7 @@ export function createHub({
       onPlan: (items) => { x.plan = items; },
       onStep: (t) => { x.steps.push({ ...(typeof t === 'object' ? t : { text: t }), time: new Date().toISOString() }); x.steps = x.steps.slice(-200); },
       onText: (t) => { x.partial = String(t).slice(-20000); },
+      onThought: (t) => { x.thought = String(t).slice(-1500); },
       onProc: (proc) => procs.set(x.id, proc),
       // Save the CLI session as soon as it starts, so a run that stops early still remembers the chat.
       onSession: (sid2) => { x.clis[key] = sid2; x.cli = sid2; saveState(); },
@@ -922,7 +932,7 @@ export function createHub({
         x.busy = false;
         x.busySince = null;
         x.steps = [];
-        x.partial = '';
+        x.partial = ''; x.thought = '';
         x.updated = new Date().toISOString();
         saveState();
         logEvent(acct, 'Chat reply', x.title);
@@ -1230,6 +1240,10 @@ export function createHub({
     }
 
     try {
+      if (req.method === 'GET' && url.pathname === '/api/account') {
+        return sendJson(req, res, 200, { ok: true, account: url.searchParams.get('fresh') ? await refreshAccount() : accountView() });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/dashboard') {
         let tabs = [];
         try {
@@ -1784,6 +1798,13 @@ export function createHub({
         logEvent('dashboard', 'Chrome connected', `${tabs.length} tabs`);
         return sendJson(req, res, 200, { ok: true, chrome: cdp.info(), tabs });
       }
+
+      // Kapyari account (see kapyari-account.mjs): sign-in happens in the person's own browser.
+      if (url.pathname === '/api/account/signin') return sendJson(req, res, 200, { ok: true, ...(await startSignIn(String(data.provider || ''))), account: accountView() });
+      if (url.pathname === '/api/account/cancel') { cancelSignIn(); return sendJson(req, res, 200, { ok: true, account: accountView() }); }
+      if (url.pathname === '/api/account/signout') return sendJson(req, res, 200, { ok: true, account: await accountSignOut() });
+      if (url.pathname === '/api/account/pull') return sendJson(req, res, 200, { ok: true, settings: await pullSettings() });
+      if (url.pathname === '/api/account/push') return sendJson(req, res, 200, { ok: true, account: await pushSettings(data.settings || {}) });
 
       if (url.pathname === '/api/chrome/disconnect') {
         state.settings.chromeKeep = false; saveState();
