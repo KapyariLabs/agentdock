@@ -2631,7 +2631,7 @@
     });
   }
   /* ---------- Ctrl K: search everything ---------- */
-  const APP_VERSION = '1.7';
+  const APP_VERSION = '1.7.1';
   S.cmd = { q: '', i: 0, hits: [], msgHits: [], timer: null };
   function cmdActions() {
     return [

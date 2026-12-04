@@ -489,6 +489,8 @@ html[data-theme="light"] .up-pill { background: #fbfbfb; color: #1a1a1a; box-sha
 html[data-theme="light"] .up-pill:hover { background: #f3f3f8; }
 html[data-theme="light"][data-theme="light"] .up-pill { background: #fbfbfb !important; color: #1a1a1a !important; }
 html[data-theme="light"] .cm-r:hover:not(:disabled) { background: #0a0a140c; }
+html[data-theme="light"] .up-pill { box-shadow: inset 0 0 0 1px #0a0a141c; }
+html[data-theme="light"] .up-pill::before { background: conic-gradient(from var(--up-a), transparent 0deg, transparent 200deg, #0029be 280deg, #2f03b1 330deg, transparent 360deg); }
 
 html[data-theme="light"] .win button.close:hover { color: #fff; }
 html[data-theme="light"] .top { background: #f3f3f5; }

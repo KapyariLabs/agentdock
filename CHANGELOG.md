@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.1
+
+- Update pill: a thin blue-purple line runs round its edge instead of a glow.
+
 ## v1.4.0
 
 - Coordinator: pick one agent and model in Settings > Coordinator to keep all your other chats in check. It sees a live board of every chat, reads them, sends messages (queued, or "now" to interrupt), stops runaway runs and starts new chats, then tells you where things stand in a few lines. It asks you before anything risky.

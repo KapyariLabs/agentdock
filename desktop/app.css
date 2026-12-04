@@ -2517,3 +2517,10 @@ html[data-theme="light"] .up-pill { background: #000 !important; color: #fff !im
 .cm-r.on { color: var(--text); }
 .cm-r.on svg { opacity: 1; }
 .cm-r[data-cmp-now] { color: var(--text); font-weight: 500; }
+
+/* Update pill: no glow or pulse, just a thin blue-purple line running round the edge. */
+@property --up-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.up-pill { animation: buIn .35s var(--ease) both; box-shadow: inset 0 0 0 1px #ffffff1f; }
+.up-pill::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; z-index: -1; background: conic-gradient(from var(--up-a), transparent 0deg, transparent 200deg, #6b8bff 280deg, #a78bfa 330deg, transparent 360deg); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: upRun 2.6s linear infinite; }
+@keyframes upRun { to { --up-a: 360deg; } }
+.less-motion .up-pill::before { animation: none; }
