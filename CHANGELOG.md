@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.0
+
+- Coordinator: pick one agent and model in Settings > Coordinator to keep all your other chats in check. It sees a live board of every chat, reads them, sends messages (queued, or "now" to interrupt), stops runaway runs and starts new chats, then tells you where things stand in a few lines. It asks you before anything risky.
+- Memory keeper: a cheap, fast model writes a one-line status for each chat after it replies, so the Coordinator reads summaries instead of whole chats.
+- Watch my chats (optional): when chats finish or fail, the Coordinator gets one short check-in, at most every 3 minutes.
+- Compact is now a proper button with an arrow: Compact now, or pick when the chat compacts itself (after every reply, at 250K, 500K or 1M, or off). The Coordinator can set this too.
+- Updates show as a pill in the header ("Update 1.4.0 is available"); click it to restart into the new version.
+
 ## v1.3.0
 
 - Kapyari account: sign in with Google, Steam, X or email (Apple and Discord coming) so Pro and your settings follow you to every PC and the phone app. Sign-in happens in your own browser; AgentDock never sees your password.

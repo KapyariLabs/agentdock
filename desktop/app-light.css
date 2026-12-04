@@ -477,6 +477,18 @@ html[data-theme="light"] .ka-b.soon:hover { background: #0a0a1409; }
 html[data-theme="light"] .ka-err { color: #b90505; }
 html[data-theme="light"] .ka-tier { background: #0a0a1412; }
 html[data-theme="light"] .ka-tier.pro { background: #fbfbfb; color: #1a1a1a; box-shadow: inset 0 0 0 1.5px #00cf53; }
+html[data-theme="light"] .co-row { background: #fbfbfb; box-shadow: inset 0 0 0 1px #00ff6688; }
+html[data-theme="light"] .co-row:hover, html[data-theme="light"] .co-row.on { box-shadow: inset 0 0 0 1.5px #00cf53; }
+html[data-theme="light"] .co-n b { color: #1a1a1a; }
+html[data-theme="light"] .co-sel { background: #0a0a1409; }
+html[data-theme="light"] .co-sel option { background: #f6f6f6; color: #1a1a1a; }
+html[data-theme="light"][data-theme="light"] .co-row { background: #fbfbfb !important; }
+html[data-theme="light"] .cmp-b em { background: #fbfbfb; color: #1a1a1a; box-shadow: inset 0 0 0 1px #00cf53; }
+html[data-theme="light"] .cmp button:hover:not(:disabled) { background: #0a0a140e; }
+html[data-theme="light"] .up-pill { background: #fbfbfb; color: #1a1a1a; box-shadow: inset 0 0 0 1.5px #1500bd, 0 0 12px -2px #0029be; }
+html[data-theme="light"] .up-pill:hover { background: #f3f3f8; }
+html[data-theme="light"][data-theme="light"] .up-pill { background: #fbfbfb !important; color: #1a1a1a !important; }
+html[data-theme="light"] .cm-r:hover:not(:disabled) { background: #0a0a140c; }
 
 html[data-theme="light"] .win button.close:hover { color: #fff; }
 html[data-theme="light"] .top { background: #f3f3f5; }

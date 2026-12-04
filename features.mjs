@@ -307,7 +307,7 @@ export function installFeatures(ctx) {
     },
     '/api/git/status': async (q) => ({ git: await gitStatus(mustAllow(q.get('folder'))) }),
     '/api/logs': () => ({ logs: logs.slice(-400).reverse() }),
-    '/api/version': () => ({ ui: uiVersion() }),
+    '/api/version': () => { let version = ''; try { version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version || ''; } catch {} return { ui: uiVersion(), version }; },
     // Ctrl+K: words inside chats and group chats
     '/api/search': (q) => {
       const term = String(q.get('q') || '').trim().toLowerCase();

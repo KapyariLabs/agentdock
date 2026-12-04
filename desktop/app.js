@@ -438,7 +438,7 @@
   const itemRow = (it) => (it.g ? groupRow(it.g) : chatRow(it.x));
   function sideItems() {
     const q = S.q.toLowerCase();
-    const list = S.sessions.filter((x) => Boolean(x.archived) === S.showArchived && (!q || (x.title + ' ' + x.last + ' ' + nameFor(x.account) + ' ' + (projectById(x.project)?.name || '')).toLowerCase().includes(q)));
+    const list = S.sessions.filter((x) => !x.coord && Boolean(x.archived) === S.showArchived && (!q || (x.title + ' ' + x.last + ' ' + nameFor(x.account) + ' ' + (projectById(x.project)?.name || '')).toLowerCase().includes(q)));
     const groups = S.showArchived ? [] : S.groups.filter((g) => !q || (g.title + ' ' + g.last + ' ' + g.agents.map((a) => nameFor(a.id)).join(' ')).toLowerCase().includes(q));
     return [...list.map((x) => ({ x, id: x.id, busy: x.busy, when: x.updated })), ...groups.map((g) => ({ g, id: g.id, busy: g.run?.running, when: g.updated }))]
       .sort((a, b) => (b.busy ? 1 : 0) - (a.busy ? 1 : 0) || String(b.when).localeCompare(String(a.when)));
@@ -485,7 +485,9 @@
     // Menu tab: what is running right now, and the last few chats.
     const live = items.filter((it) => it.busy && !it.x?.archived);
     const recent = items.filter((it) => !it.busy && !it.x?.archived).slice(0, 5);
-    put($('side-live'), `${nSel ? `<div class="bulk in-menu">${bulkHtml}</div>` : ''}${live.length ? `<div class="sec-h">Working now</div>${live.map(itemRow).join('')}` : ''}${recent.length ? `<div class="sec-h">Recent<button class="link-btn" data-stab="chats" type="button">All chats</button></div>${recent.map(itemRow).join('')}` : ''}`);
+    const co = S.hubSettings.coordinator || {}; const coX = S.sessions.find((y) => y.coord);
+    const coRow = co.on && co.account ? `<button class="co-row${S.view === 'chat' && coX && S.curId === coX.id ? ' on' : ''}" data-coord-open type="button" title="The Coordinator keeps your other chats in check">${av(profile(co.account), 'xs')}<span class="co-n"><b>Coordinator</b><small>${esc(nameFor(co.account))}${co.watch ? ' · watching' : ''}</small></span>${coX?.busy ? '<span class="ad-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : ''}</button>` : '';
+    put($('side-live'), `${coRow}${nSel ? `<div class="bulk in-menu">${bulkHtml}</div>` : ''}${live.length ? `<div class="sec-h">Working now</div>${live.map(itemRow).join('')}` : ''}${recent.length ? `<div class="sec-h">Recent<button class="link-btn" data-stab="chats" type="button">All chats</button></div>${recent.map(itemRow).join('')}` : ''}`);
 
     // One slim row per agent: face, name, a status dot and a word. Folds away.
     const ordered = orderedProfiles().filter((p) => ready(p) || busyOf(p.id));
@@ -643,6 +645,10 @@
     try { const ui = UI(); const r = await api('/api/account/push', { settings: { prefs: S.prefs, ui: { pins: ui.pins || [], folders: ui.folders || [], inFolder: ui.inFolder || {} }, from: 'AgentDock ' + APP_VERSION } }); S.account = r.account; if (!quiet) toast('Settings synced.'); }
     catch (e) { if (!quiet) toast(e.message, true); }
   }
+  async function saveCoord(part) {
+    try { const r = await api('/api/settings', { coordinator: part }); S.hubSettings = r.settings || S.hubSettings; render(); } catch (e) { toast(e.message, true); }
+  }
+  document.addEventListener('change', (e) => { const el = e.target.closest?.('[data-coord-set]'); if (!el) return; const k = el.dataset.coordSet; const part = { [k]: el.value }; if (k === 'account') part.model = ''; if (k === 'memAccount') part.memModel = ''; saveCoord(part); });
   function openAcctMenu(langs = false) {
     const box = $('acct');
     const linked = S.chrome?.connected;
@@ -1052,7 +1058,7 @@
     const sc = $('scroll');
     const near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
     if (put($('thread'), threadHtml(x)) && (near || sc.__stick)) { sc.scrollTop = sc.scrollHeight; sc.__stick = false; }
-    put($('comp'), composer({ key: x.id, busy: x.busy, queue: x.queue, placeholder: x.busy ? (S.prefs.busySend === 'now' ? `${nameFor(x.account)} is working… a new message stops it and goes now` : `${nameFor(x.account)} is working… type to queue the next message`) : 'Message', fine: x.mode === 'chat' && profile(x.account)?.provider === 'codex' ? `ChatGPT mode: ${esc(nameFor(x.account))} answers on chatgpt.com inside AgentDock.` : x.mode === 'chat' && profile(x.account)?.provider === 'claude' ? `Claude Chat: ${esc(nameFor(x.account))} just talks and won’t change files.` : x.work ? `${esc(nameFor(x.account))} can edit files, run commands and use Chrome${projFolders(projectById(x.project)).length ? ` in ${esc(projectById(x.project).name)}’s folders` : ' in your allowed folders'}.` : '' }));
+    put($('comp'), composer({ key: x.id, busy: x.busy, queue: x.queue, placeholder: x.busy ? (S.prefs.busySend === 'now' ? `${nameFor(x.account)} is working… a new message stops it and goes now` : `${nameFor(x.account)} is working… type to queue the next message`) : 'Message', fine: x.coord ? `Coordinator: ${esc(nameFor(x.account))} can see, message, stop and start your other chats.` : x.mode === 'chat' && profile(x.account)?.provider === 'codex' ? `ChatGPT mode: ${esc(nameFor(x.account))} answers on chatgpt.com inside AgentDock.` : x.mode === 'chat' && profile(x.account)?.provider === 'claude' ? `Claude Chat: ${esc(nameFor(x.account))} just talks and won’t change files.` : x.work ? `${esc(nameFor(x.account))} can edit files, run commands and use Chrome${projFolders(projectById(x.project)).length ? ` in ${esc(projectById(x.project).name)}’s folders` : ' in your allowed folders'}.` : '' }));
     fitInput();
   }
 
@@ -1566,7 +1572,7 @@
     const free = Math.max(0, max - c.used);
     const rows = [...parts, ['Free space', free, '#2a2a30']];
     const other = c.account && c.account !== x.account;
-    return `<div class="psec"><h5>Context<button class="link-btn" data-compact type="button"${x.busy ? ' disabled' : ''}>${x.compacting ? 'Compacting…' : 'Compact'}</button></h5>
+    return `<div class="psec"><h5>Context<span class="cmp"><button class="cmp-b" data-compact type="button"${x.busy ? ' disabled' : ''} title="Sum up the chat so far so it stays fast">${x.compacting ? 'Compacting…' : 'Compact'}${x.compactAt === 'reply' ? '<em>Auto</em>' : x.compactAt && x.compactAt !== 'off' ? `<em>${Math.round(x.compactAt / 1000) >= 1000 ? '1M' : Math.round(x.compactAt / 1000) + 'K'}</em>` : ''}</button><button class="cmp-a" data-compact-menu type="button" title="Compact options">${I.down}</button></span></h5>
       ${S.hubSettings.autoCompact ? `<p class="muted" style="margin:-4px 0 8px">Auto-compacts at ${kTok(S.hubSettings.autoCompact)}</p>` : ''}
       <div class="ctx-head"><span>${pc.toFixed(0)}% used</span><span>${kTok(c.used)} / ${kTok(max)}</span></div>
       <div class="segbar">${parts.filter((r) => r[1] > 0).map((r) => `<i style="width:${Math.max(0.6, (r[1] / max) * 100)}%;background:${r[2]}"></i>`).join('')}</div>
@@ -2189,7 +2195,7 @@
   const KEYS = [['Ctrl K', 'Search everything'], ['Ctrl N', 'New chat'], ['Ctrl G', 'New group chat'], ['Ctrl F', 'Find in this chat'], ['Ctrl B', 'Show or hide the sidebar'], ['Ctrl J', 'Show or hide the right panel'], ['Ctrl 1 to 4', 'Details, Browser, Terminal, Files'], ['Alt ↑ / Alt ↓', 'Previous or next chat'], ['Ctrl ,', 'Settings'], ['Ctrl /', 'This list'], ['Enter', 'Send'], ['Shift Enter', 'New line'], ['Ctrl V', 'Paste a screenshot'], ['Esc', 'Close a menu or box']];
   function renderSettings() {
     $('stage').__mode = 'settings';
-    const tabs = [['general', 'General'], ['agents', 'Limits and costs'], ['folders', 'Folder access'], ['look', 'Appearance'], ['chrome', 'Browsers'], ['data', 'Data'], ['logs', 'Logs'], ['keys', 'Shortcuts'], ['about', 'About']];
+    const tabs = [['general', 'General'], ['coord', 'Coordinator'], ['agents', 'Limits and costs'], ['folders', 'Folder access'], ['look', 'Appearance'], ['chrome', 'Browsers'], ['data', 'Data'], ['logs', 'Logs'], ['keys', 'Shortcuts'], ['about', 'About']];
     const pp = profile(store.get('pick', {}).account);
     const arch = S.sessions.filter((y) => y.archived).length;
     let body = '';
@@ -2262,6 +2268,25 @@
       if (!S.logs) loadLogs();
     }
     if (S.setTab === 'keys') body = `<div class="sgroup"><h4>Shortcuts</h4>${KEYS.map(([k, v]) => setRow(v, '', `<kbd class="key">${k}</kbd>`)).join('')}</div>`;
+    if (S.setTab === 'coord') {
+      const c = S.hubSettings.coordinator || {};
+      const agents = orderedProfiles().filter(ready);
+      const agentSel = (key, none) => `<select class="co-sel" data-coord-set="${key}">${none ? `<option value="">${none}</option>` : ''}${agents.map((p) => `<option value="${esc(p.id)}"${c[key] === p.id ? ' selected' : ''}>${esc(nameOf(p))}</option>`).join('')}</select>`;
+      const modelSel = (key, acctKey) => { const p = profile(c[acctKey]); const ms = p ? modelsFor(p.provider) : []; return `<select class="co-sel" data-coord-set="${key}"${ms.length ? '' : ' disabled'}><option value="">Agent's default</option>${ms.map((m) => `<option value="${esc(m.id)}"${c[key] === m.id ? ' selected' : ''}>${esc(m.label || m.id)}</option>`).join('')}</select>`; };
+      body = `<div class="sgroup"><h4>Coordinator</h4>
+        <p class="co-intro">One agent keeps all your other chats in check: it sees every chat, nudges agents that are stuck, stops runaway runs, starts new chats and tells you where things stand. A smart model works best here.</p>
+        ${setRow('Turn on the Coordinator', 'Adds a Coordinator chat at the top of the menu.', swHub(c.on, 'data-coord-toggle="on"'))}
+        ${setRow('Coordinator agent', 'The agent that manages the others.', agentSel('account', 'Pick an agent'))}
+        ${setRow('Coordinator model', '', modelSel('model', 'account'))}
+        ${setRow('Watch my chats', 'When chats finish or fail, the Coordinator gets a short check-in (at most every 3 minutes). Uses its allowance.', swHub(c.watch, 'data-coord-toggle="watch"'))}
+      </div>
+      <div class="sgroup"><h4>Memory keeper</h4>
+        <p class="co-intro">A cheap, fast model writes a one-line summary of each chat after it replies, so the Coordinator reads summaries instead of whole chats. Saves its allowance.</p>
+        ${setRow('Memory keeper agent', 'Off = the Coordinator reads the last message instead.', agentSel('memAccount', 'Off'))}
+        ${setRow('Memory keeper model', 'Pick the smallest model, e.g. Haiku or a mini model.', modelSel('memModel', 'memAccount'))}
+      </div>
+      ${c.on && c.account ? '<div class="btns"><button class="btn" data-coord-open type="button">Open the Coordinator</button></div>' : ''}`;
+    }
     if (S.setTab === 'about') body = `<div class="sgroup"><h4>AgentDock</h4>
         ${setRow('Version', 'Updates install themselves: when AgentDock\'s files change, a bar offers a one-click restart.', `<span class="pill">${esc(APP_VERSION)}</span>`)}
         ${setRow('Signed app', 'The app isn\'t signed yet, so Windows may show "Unknown publisher" the first time. Signing needs a code-signing certificate, which is a paid yearly service (Microsoft Trusted Signing is the cheapest at about $10 a month).', '<span class="pill">Not signed</span>')}
@@ -2606,7 +2631,7 @@
     });
   }
   /* ---------- Ctrl K: search everything ---------- */
-  const APP_VERSION = '1.6';
+  const APP_VERSION = '1.7';
   S.cmd = { q: '', i: 0, hits: [], msgHits: [], timer: null };
   function cmdActions() {
     return [
@@ -2755,11 +2780,12 @@
   let uiVer = null;
   async function checkUpdate() {
     try {
-      const v = (await api('/api/version')).ui;
-      if (uiVer && v !== uiVer && !$('upbar')) {
-        const b = document.createElement('div'); b.id = 'upbar'; b.className = 'upbar';
-        b.innerHTML = `<span>AgentDock has been updated.</span><button class="btn sm" data-reload type="button">Restart now</button><button class="icon-btn sm" data-upbar-x type="button" title="Later">${I.x}</button>`;
-        document.body.appendChild(b); requestAnimationFrame(() => b.classList.add('on'));
+      const r = await api('/api/version'); const v = r.ui;
+      if (uiVer && v !== uiVer && !$('up-pill')) {
+        const b = document.createElement('button'); b.id = 'up-pill'; b.className = 'up-pill'; b.type = 'button'; b.dataset.reload = '1';
+        b.title = 'Click to restart AgentDock with the update';
+        b.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 19.5h14"/></svg><span>Update ${esc(r.version || '')} is available</span>`;
+        $('brs').after(b);
       }
       uiVer = uiVer || v;
     } catch {}
@@ -3229,6 +3255,12 @@
     let el;
     if ((el = t('[data-copy]'))) { navigator.clipboard.writeText(el.dataset.copy); el.textContent = 'Copied'; setTimeout(() => (el.textContent = 'Copy'), 1200); return; }
     if ((el = t('[data-url]'))) { e.preventDefault(); openUrl(el.dataset.url); return; }
+    if ((el = t('[data-coord-toggle]'))) { const k = el.dataset.coordToggle; const c = S.hubSettings.coordinator || {}; await saveCoord({ [k]: !c[k] }); return; }
+    if (t('[data-coord-open]')) {
+      try { const r = await api('/api/coordinator/open', {}); remember(r.session); await loadSessions(); go('chat', { curId: r.session.id }); }
+      catch (e) { toast(e.message, true); S.setTab = 'coord'; go('settings'); }
+      return;
+    }
     if (t('[data-ka-open]')) { closeMenu(); return kaModal(); }
     if (t('[data-ka-close]')) return closeModal();
     if ((el = t('[data-ka-go]'))) { try { const r = await api('/api/account/signin', { provider: el.dataset.kaGo }); S.account = r.account; openUrl(r.url); kaModal(); } catch (e) { toast(e.message, true); } return; }
@@ -3293,7 +3325,7 @@
       return render();
     }
     if ((el = t('#menu [data-gm]'))) { await groupMenuAction(el); return; }
-    if (t('#menu') && !t('[data-acct], [data-acct-langs], [data-acct-back], [data-lang]')) return;
+    if (t('#menu') && !t('[data-acct], [data-acct-langs], [data-acct-back], [data-lang], [data-cmp-auto], [data-cmp-now]')) return;
     if ((el = t('[data-menu="perm"]'))) {
       if (!$('menu').classList.contains('hidden') && $('menu').__anchor === el) return closeMenu();
       $('menu').classList.remove('hidden');
@@ -3401,6 +3433,16 @@
       await loadSessions(); return render();
     }
     if (t('[data-export]')) return exportChats();
+    if ((el = t('[data-compact-menu]'))) {
+      if (!S.cur) return;
+      const cur = String(S.cur.compactAt || '');
+      const def = Number(S.hubSettings.autoCompact) || 0;
+      const opt = (v, l) => `<button class="cm-r${cur === String(v) ? ' on' : ''}" data-cmp-auto="${v}" type="button"><span>${l}</span>${I.tick}</button>`;
+      openMenu(el, `<div class="cm"><button class="cm-r" data-cmp-now type="button"${S.cur.busy ? ' disabled' : ''}><span>Compact now</span></button><div class="cm-h">Auto-compact</div>${opt('', `Default (${def ? Math.round(def / 1000) + 'K' : 'off'})`)}${opt('off', 'Off')}${opt('reply', 'After every reply')}${opt(250000, 'At 250K')}${opt(500000, 'At 500K')}${opt(1000000, 'At 1M')}</div>`);
+      return;
+    }
+    if ((el = t('[data-cmp-auto]'))) { closeMenu(); const v = el.dataset.cmpAuto; try { const r = await api('/api/session/autocompact', { id: S.cur.id, mode: /^\d+$/.test(v) ? Number(v) : v }); S.cur = { ...S.cur, ...r.session }; } catch (er) { toast(er.message, true); } return render(); }
+    if (t('[data-cmp-now]')) { closeMenu(); if (!S.cur || S.cur.busy) return; try { await api('/api/session/compact', { id: S.cur.id }); await loadCur(); fast(); } catch (er) { toast(er.message, true); } return render(); }
     if (t('[data-compact]')) {
       if (!S.cur || S.cur.busy) return;
       try { await api('/api/session/compact', { id: S.cur.id }); await loadCur(); fast(); } catch (er) { toast(er.message, true); }
