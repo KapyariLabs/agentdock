@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.0
+
+- Sidebar: one clean row per agent instead of a cluster of circles. Cleaner chat rows with clear archive and delete icons on hover.
+- Tick chats in Recent to archive or delete them together.
+- Account menu: proper settings gear, "Allowances" instead of Usage, and a second click closes it.
+- 12 more languages, picked from the account menu.
+- Chats open faster; the side panel loads in behind with placeholders.
+- New Connectors section in the side panel for Claude and Codex.
+- Redesigned Agents page, agent page (with a back button) and Add agent page with large logo banners.
+- Group chats: stacked agent icons in the list and a compact call strip at the top.
+- New chat screen without the box behind it.
+- Settings > Browsers: put Chrome, Edge, Brave and the built-in browser in order of choice (Firefox coming).
+- Mobile app card in Settings.
+
 ## v1.1.0
 
 - Approval cards: agents ask before risky steps and you click Allow, Always allow in this chat, or Deny. Agents can also ask questions or request access with a card.

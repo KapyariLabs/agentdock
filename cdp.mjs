@@ -26,6 +26,27 @@ const KEY_CODES = {
   Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
 };
 
+// Browsers agents can use, in the user's order (Settings > Browsers). Each one writes DevToolsActivePort
+// into its profile folder once remote debugging is on.
+const LAD = process.env.LOCALAPPDATA || '';
+export const BROWSER_DIRS = {
+  chrome: path.join(LAD, 'Google', 'Chrome', 'User Data'),
+  edge: path.join(LAD, 'Microsoft', 'Edge', 'User Data'),
+  brave: path.join(LAD, 'BraveSoftware', 'Brave-Browser', 'User Data'),
+};
+let browserOrder = ['chrome', 'edge', 'brave'];
+export function setBrowserOrder(list) {
+  const l = (Array.isArray(list) ? list : []).filter((k) => BROWSER_DIRS[k]);
+  browserOrder = [...l, ...Object.keys(BROWSER_DIRS).filter((k) => !l.includes(k))];
+}
+export function activePortFile() {
+  for (const k of browserOrder) {
+    const f = path.join(BROWSER_DIRS[k], 'DevToolsActivePort');
+    if (fs.existsSync(f)) return { k, f };
+  }
+  return null;
+}
+
 // When set, agents drive AgentDock's own built-in browser (its debugging port) instead of Chrome.
 let builtinPort = null;
 export function useBuiltinBrowser(port) { builtinPort = port || null; }
@@ -51,7 +72,7 @@ export async function discoverChromeWsUrl() {
   }
   if (process.env.CHROME_WS_URL) return process.env.CHROME_WS_URL;
 
-  const portFile = process.env.CHROME_DEVTOOLS_PORT_FILE || DEFAULT_PORT_FILE;
+  const portFile = process.env.CHROME_DEVTOOLS_PORT_FILE || activePortFile()?.f || DEFAULT_PORT_FILE;
   if (portFile && fs.existsSync(portFile)) {
     const lines = fs
       .readFileSync(portFile, 'utf8')
@@ -77,7 +98,7 @@ export async function discoverChromeWsUrl() {
   }
 
   throw new Error(
-    'Chrome remote debugging not found. In Chrome, open chrome://inspect/#remote-debugging and enable remote debugging.'
+    'No browser linked. In Chrome open chrome://inspect/#remote-debugging (in Edge: edge://inspect/#remote-debugging) and turn on remote debugging.'
   );
 }
 

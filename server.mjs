@@ -8,7 +8,7 @@ import { validate } from './tools.mjs';
 import { pluginList, setPlugin } from './plugins.mjs';
 import { runWebChat, builtinChatReady, chatPageIds } from './webchat.mjs';
 import { extraCatalog, addExtra, setupExtra, updateExtra } from './extra-agents.mjs';
-import { ChromeCDP, useBuiltinBrowser, builtinBrowserPort } from './cdp.mjs';
+import { ChromeCDP, useBuiltinBrowser, builtinBrowserPort, setBrowserOrder, activePortFile } from './cdp.mjs';
 import { installFeatures } from './features.mjs';
 import { listProfiles, refreshLiveUsage, addProfile, removeProfile, launchProfile, submitLoginCode, runAgentChat, getAgentColor, getModels, canChat, setAgentPrefs, CHROME_COLORS } from './profiles.mjs';
 
@@ -28,7 +28,7 @@ const WRITE_TOOLS = new Set([
 // Chrome asks "Allow remote debugging?" for every new link, so never retry in a loop.
 let autoLinkTimer = null;
 function chromePortFileStamp() {
-  try { return fs.statSync(path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data', 'DevToolsActivePort')).mtimeMs; } catch { return 0; }
+  try { const a = activePortFile(); return a ? fs.statSync(a.f).mtimeMs : 0; } catch { return 0; }
 }
 export function createHub({
   port = Number(process.env.HUB_PORT || 17440),
@@ -60,6 +60,7 @@ export function createHub({
   // Only links by itself if the user pressed Connect Chrome before (settings.chromeKeep). Agents never open a link on their own,
   // so Chrome's "Allow remote debugging?" shows once per Chrome start, not every time something wants a tab.
   function autoLinkChrome() {
+    setBrowserOrder((state.settings?.browserOrder || []).filter((k) => k !== 'builtin' && k !== 'firefox'));
     cdp.autoBlocked = true;
     let seen = chromePortFileStamp();
     if (state.settings?.agentBrowser === 'builtin') { useBuiltinBrowser(17450); cdp.autoBlocked = false; }
@@ -1270,6 +1271,20 @@ export function createHub({
         return sendJson(req, res, 200, { ok: true, settings: state.settings, projects: state.projects });
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/browsers') {
+        const PF = process.env.ProgramFiles || 'C:\\Program Files', PF86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', LAD = process.env.LOCALAPPDATA || '';
+        const has = (...ps) => ps.some((p) => { try { return fs.existsSync(p); } catch { return false; } });
+        const linkedK = cdp.isConnected() && !builtinBrowserPort() ? activePortFile()?.k : null;
+        const list = [
+          { id: 'chrome', name: 'Google Chrome', installed: has(path.join(PF, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(PF86, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(LAD, 'Google', 'Chrome', 'Application', 'chrome.exe')), debug: Boolean(fs.existsSync(path.join(LAD, 'Google', 'Chrome', 'User Data', 'DevToolsActivePort'))) },
+          { id: 'edge', name: 'Microsoft Edge', installed: has(path.join(PF86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), path.join(PF, 'Microsoft', 'Edge', 'Application', 'msedge.exe')), debug: Boolean(fs.existsSync(path.join(LAD, 'Microsoft', 'Edge', 'User Data', 'DevToolsActivePort'))) },
+          { id: 'brave', name: 'Brave', installed: has(path.join(PF, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'), path.join(LAD, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')), debug: Boolean(fs.existsSync(path.join(LAD, 'BraveSoftware', 'Brave-Browser', 'User Data', 'DevToolsActivePort'))) },
+          { id: 'builtin', name: 'AgentDock browser', installed: true, debug: true },
+          { id: 'firefox', name: 'Firefox', installed: has(path.join(PF, 'Mozilla Firefox', 'firefox.exe'), path.join(PF86, 'Mozilla Firefox', 'firefox.exe')), debug: false, soon: true },
+        ].map((b) => ({ ...b, linked: b.id === 'builtin' ? Boolean(builtinBrowserPort()) : b.id === linkedK }));
+        return sendJson(req, res, 200, { ok: true, browsers: list });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/extras') {
         return sendJson(req, res, 200, { ok: true, catalog: extraCatalog() });
       }
@@ -1486,6 +1501,18 @@ export function createHub({
         if (data.ui && typeof data.ui === 'object' && JSON.stringify(data.ui).length < 100_000) state.settings.ui = data.ui;
         if (data.efficiency && typeof data.efficiency === 'object') state.settings.efficiency = { on: data.efficiency.on === true, models: typeof data.efficiency.models === 'object' && data.efficiency.models ? Object.fromEntries(Object.entries(data.efficiency.models).map(([a, b]) => [String(a), String(b)])) : {} };
         if (data.agentBrowser === 'builtin' || data.agentBrowser === 'chrome') { if (state.settings.agentBrowser !== data.agentBrowser) { state.settings.agentBrowser = data.agentBrowser; useBuiltinBrowser(data.agentBrowser === 'builtin' ? 17450 : null); cdp.disconnect(); cdp.autoBlocked = false; } }
+        if (Array.isArray(data.browserOrder)) {
+          const ok = ['chrome', 'edge', 'brave', 'builtin', 'firefox'];
+          const wasWant = state.settings.agentBrowser || 'chrome', wasK = activePortFile()?.k;
+          state.settings.browserOrder = [...new Set(data.browserOrder.map(String).filter((k) => ok.includes(k)))];
+          setBrowserOrder(state.settings.browserOrder.filter((k) => k !== 'builtin' && k !== 'firefox'));
+          const first = state.settings.browserOrder.find((k) => k !== 'firefox');
+          const want = first === 'builtin' ? 'builtin' : 'chrome';
+          state.settings.agentBrowser = want;
+          useBuiltinBrowser(want === 'builtin' ? 17450 : null);
+          // Only drop the link when the browser in use really changes (each relink makes Chrome ask Allow again).
+          if (want !== wasWant || activePortFile()?.k !== wasK) { cdp.disconnect(); cdp.autoBlocked = false; }
+        }
         if (data.autoSwitch && typeof data.autoSwitch === 'object') state.settings.autoSwitch = { mode: ['off', 'order', 'closest'].includes(data.autoSwitch.mode) ? data.autoSwitch.mode : 'off', order: Array.isArray(data.autoSwitch.order) ? data.autoSwitch.order.map(String).slice(0, 40) : [] };
         if (Array.isArray(data.folders)) {
           const seen = new Set();

@@ -131,6 +131,47 @@
     return { text: t.length > 300 ? t.slice(0, 300) + '…' : t };
   }
 
+  /* ---------- languages: swaps the app's own words, never chat text ---------- */
+  S.lang = store.get('lang', 'en');
+  const SKIP_TR = '.msg, .thread, textarea, input, pre, code, .term, #pt-terminal, .rl, .agr-n, .ag-t, .tx-path, .ai, .ub, [data-notr]';
+  function trNode(n, dict) {
+    if (n.nodeType === 3) {
+      const raw = n.nodeValue; const k = raw.trim();
+      if (!k || k.length > 90) return;
+      if (n.__en == null || (n.__tr !== raw)) n.__en = raw;
+      const en = n.__en.trim();
+      const out = dict && dict[en];
+      const want = out ? n.__en.replace(en, out) : n.__en;
+      if (raw !== want) { n.nodeValue = want; }
+      n.__tr = want;
+      return;
+    }
+    if (n.nodeType !== 1) return;
+    const field = n.tagName === 'INPUT' || n.tagName === 'TEXTAREA';
+    if (!field && n.closest?.(SKIP_TR)) return;
+    if (field && n.closest?.('.msg, .thread, #pt-terminal, [data-notr]')) return;
+    for (const a of ['placeholder', 'title', 'aria-label']) {
+      const v = n.getAttribute?.(a); if (!v) continue;
+      const key = '__en_' + a;
+      if (n[key] == null || n['__tr_' + a] !== v) n[key] = v;
+      const want = (dict && dict[n[key]]) || n[key];
+      if (v !== want) n.setAttribute(a, want);
+      n['__tr_' + a] = want;
+    }
+    if (!field) for (const c of n.childNodes) trNode(c, dict);
+  }
+  const trDict = () => (S.lang && S.lang !== 'en' ? window.AD_I18N?.dict?.[S.lang] || null : null);
+  function trAll(root = document.body) { const d = trDict(); if (!d && !trAll.__was) return; trAll.__was = Boolean(d); trNode(root, d); }
+  function setLang(k) { S.lang = k; store.set('lang', k); document.documentElement.lang = k; trAll.__was = true; trAll(); }
+  new MutationObserver((list) => {
+    const d = trDict(); if (!d) return;
+    for (const m of list) {
+      if (m.type === 'characterData') { const p = m.target.parentElement; if (p && !p.closest(SKIP_TR)) trNode(m.target, d); continue; }
+      for (const n of m.addedNodes) { const p = n.nodeType === 3 ? n.parentElement : n; if (p && (n.nodeType === 1 || !p.closest?.(SKIP_TR))) trNode(n, d); }
+      if (m.type === 'attributes') trNode(m.target, d);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label'] });
+
   /* ---------- small builders ---------- */
   const I = {
     send: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
@@ -139,7 +180,8 @@
     right: '<svg viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></svg>',
     tick: '<svg class="tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
     gauge: '<svg viewBox="0 0 24 24"><path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="m12 13 3.5-4"/></svg>',
-    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
+    lang: '<svg viewBox="0 0 24 24"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></svg>',
     user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>',
     plug: '<svg viewBox="0 0 24 24"><path d="M9 3.5v4M15 3.5v4"/><path d="M6.5 7.5h11v4a5.5 5.5 0 0 1-11 0z"/><path d="M12 17v3.5"/></svg>',
     archive: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-10M10 12.5h4"/></svg>',
@@ -161,7 +203,7 @@
     bolt: '<svg viewBox="0 0 24 24"><path d="M13 3.5 5.5 13.5H12l-1 7 7.5-10H12z"/></svg>',
     left: '<svg viewBox="0 0 24 24"><path d="m14 7-5 5 5 5"/></svg>',
     users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6M18 14.4c1.6.7 2.7 2.2 3 4.6"/></svg>',
-    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
     more: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg>',
     pin: '<svg viewBox="0 0 24 24"><path d="M9.5 3.5h5l-.8 5.2 3.3 3.3v1.5H7v-1.5l3.3-3.3z"/><path d="M12 13.5v7"/></svg>',
     info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/></svg>',
@@ -353,17 +395,22 @@
     return `<div class="row${S.view === 'chat' && S.curId === x.id ? ' on' : ''}${S.sel.has(x.id) ? ' picked' : ''}" data-open="${esc(x.id)}" draggable="true">
       ${selPic(x.id, av(p, 'sm', x.busy))}
       <span class="rt"><span class="rl">${esc(x.title || 'New chat')}</span><span class="rn"><span style="color:${colorOf(p)}">${esc(nameFor(x.account))}</span>${pj ? ` · ${esc(pj.name)}` : ''} · ${sub}</span></span>
-      <span class="acts"><button data-pin="${esc(x.id)}" title="${isPinned(x.id) ? 'Unpin' : 'Pin'}" type="button" class="${isPinned(x.id) ? 'on' : ''}">${I.pin}</button><button data-rowmenu="c|${esc(x.id)}" title="More" type="button">${I.more}</button></span>
+      <span class="acts"><button data-rm="arch|${esc(x.id)}" title="${x.archived ? 'Move back from archive' : 'Archive'}" type="button">${x.archived ? I.unarchive : I.archive}</button><button class="del" data-rm="del|c|${esc(x.id)}" title="Delete" type="button">${I.trash}</button><i hidden data-rowmenu="c|${esc(x.id)}"></i></span>
     </div>`;
   }
+  // Overlapping faces, one per agent, each stepping a little to the right (Teams-style).
+  function facePile(ids, max = 4, cls = 'xs') {
+    const shown = ids.slice(0, max);
+    return `<span class="fpile">${shown.map((id) => av(profile(id), cls)).join('')}${ids.length > max ? `<span class="fp-more">+${ids.length - max}</span>` : ''}</span>`;
+  }
   function groupRow(g) {
-    const faces = g.agents.slice(0, 3).map((a) => av(profile(a.id), 'xs')).join('');
+    const faces = facePile(g.agents.map((a) => a.id), 4);
     const live = g.run?.running && g.run.speaking;
     const sub = live ? `<span class="rb">${esc(nameFor(g.run.speaking))} is ${g.run.status?.[g.run.speaking]?.state === 'working' ? 'working' : 'thinking'}…</span>` : `<span class="rd">${esc(ago(g.updated))}</span>`;
     return `<div class="row grp${S.view === 'group' && S.groupId === g.id ? ' on' : ''}${S.sel.has(g.id) ? ' picked' : ''}" data-open-group="${esc(g.id)}" draggable="true">
-      ${selPic(g.id, `<span class="stack n${Math.min(3, g.agents.length)}">${faces}</span>`)}
+      ${selPic(g.id, faces)}
       <span class="rt"><span class="rl">${esc(g.title || 'Group chat')}</span><span class="rn"><span>Group</span> · ${sub}</span></span>
-      <span class="acts"><button data-pin="${esc(g.id)}" title="${isPinned(g.id) ? 'Unpin' : 'Pin'}" type="button" class="${isPinned(g.id) ? 'on' : ''}">${I.pin}</button><button data-rowmenu="g|${esc(g.id)}" title="More" type="button">${I.more}</button></span>
+      <span class="acts"><button data-pin="${esc(g.id)}" title="${isPinned(g.id) ? 'Unpin' : 'Pin'}" type="button" class="${isPinned(g.id) ? 'on' : ''}">${I.pin}</button><button class="del" data-rm="del|g|${esc(g.id)}" title="Delete" type="button">${I.trash}</button><i hidden data-rowmenu="g|${esc(g.id)}"></i></span>
     </div>`;
   }
   const itemRow = (it) => (it.g ? groupRow(it.g) : chatRow(it.x));
@@ -410,21 +457,23 @@
     const nSel = S.sel.size;
     $('bulk').classList.toggle('hidden', !nSel);
     $('chats-head').classList.toggle('hidden', Boolean(nSel));
-    if (nSel) put($('bulk'), `<button class="bk-x" data-sel-clear type="button" title="Clear selection">${I.x}</button><b>${nSel} selected</b><span class="grow"></span><button class="bk-b" data-sel-all type="button" title="Select all shown">All</button><button class="bk-i" data-bulk="arch" type="button" title="${S.showArchived ? 'Move back from archive' : 'Archive'}">${I.archive}</button><button class="bk-i danger" data-bulk="del" type="button" title="Delete">${I.trash}</button>`);
+    const bulkHtml = `<button class="bk-x" data-sel-clear type="button" title="Clear selection">${I.x}</button><b>${nSel} selected</b><span class="grow"></span><button class="bk-b" data-sel-all type="button" title="Select all shown">All</button><button class="bk-i" data-bulk="arch" type="button" title="${S.showArchived ? 'Move back from archive' : 'Archive'}">${I.archive}</button><button class="bk-i danger" data-bulk="del" type="button" title="Delete">${I.trash}</button>`;
+    if (nSel) put($('bulk'), bulkHtml);
 
     // Menu tab: what is running right now, and the last few chats.
     const live = items.filter((it) => it.busy && !it.x?.archived);
     const recent = items.filter((it) => !it.busy && !it.x?.archived).slice(0, 5);
-    put($('side-live'), `${live.length ? `<div class="sec-h">Working now</div>${live.map(itemRow).join('')}` : ''}${recent.length ? `<div class="sec-h">Recent<button class="link-btn" data-stab="chats" type="button">All chats</button></div>${recent.map(itemRow).join('')}` : ''}`);
+    put($('side-live'), `${nSel ? `<div class="bulk in-menu">${bulkHtml}</div>` : ''}${live.length ? `<div class="sec-h">Working now</div>${live.map(itemRow).join('')}` : ''}${recent.length ? `<div class="sec-h">Recent<button class="link-btn" data-stab="chats" type="button">All chats</button></div>${recent.map(itemRow).join('')}` : ''}`);
 
+    // One slim row per agent: face, name, a status dot and a word. Folds away.
     const ordered = orderedProfiles().filter((p) => ready(p) || busyOf(p.id));
-    put($('rings'), ordered.map((p) => {
-      const st = stateOf(p);
-      return `<button class="ring${S.view === 'agent' && S.agentId === p.id ? ' on' : ''}" data-agent="${esc(p.id)}" type="button" title="${esc(nameOf(p) + ' · ' + st.text)}">${av(p, 'sm')}</button>`;
-    }).join(''));
+    const agOpen = store.get('agOpen', true);
+    const word = (st) => (/% used$/.test(st.text) ? st.text.replace(' used', '') : st.text);
+    put($('rings'), ordered.length ? `<div class="agl${agOpen ? '' : ' shut'}"><button class="agl-h" data-ag-fold type="button"><span>Agents</span><em>${ordered.length}</em>${I.down}</button>
+      ${agOpen ? `<div class="agl-b">${ordered.map((p) => { const st = stateOf(p); return `<button class="agr${S.view === 'agent' && S.agentId === p.id ? ' on' : ''}" data-agent="${esc(p.id)}" type="button" title="${esc(nameOf(p) + ' · ' + st.text)}" style="--c:${colorOf(p)}">${av(p, 'xs')}<span class="agr-n">${esc(nameOf(p))}</span><span class="agr-s ${st.cls}">${esc(word(st))}</span></button>`; }).join('')}</div>` : ''}</div>` : '');
 
     const nReady = S.profiles.filter((p) => ready(p)).length;
-    put($('acct'), `<button class="acct-main" id="acct-open" type="button"><span class="acct-pic"><img src="/desktop/kapyari-mark.png?v=10" alt="" /></span><span class="acct-txt"><b>Kapyari Labs</b><small>${S.hubDown ? 'Hub is not running' : `${nReady} agent${nReady === 1 ? '' : 's'} ready`}</small></span></button><button class="icon-btn" id="acct-settings" type="button" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>`);
+    put($('acct'), `<button class="acct-main" id="acct-open" type="button"><span class="acct-pic"><img src="/desktop/kapyari-mark.png?v=10" alt="" /></span><span class="acct-txt"><b>Kapyari Labs</b><small>${S.hubDown ? 'Hub is not running' : `${nReady} agent${nReady === 1 ? '' : 's'} ready`}</small></span></button><button class="icon-btn" id="acct-settings" type="button" title="Settings">${I.gear}</button>`);
     const cOn = Boolean(S.chrome?.connected);
     $('chrome-btn').classList.toggle('on', cOn);
     $('chrome-btn').classList.toggle('busy', Boolean(S.chromeLinking));
@@ -512,6 +561,31 @@
     m.__anchor = anchor;
     m.classList.remove('pop'); void m.offsetWidth; m.classList.add('pop');
     syncBrowser();
+  }
+  // Account menu: sits right above the account button, the same width as the sidebar.
+  function openAcctMenu(langs = false) {
+    const box = $('acct');
+    const linked = S.chrome?.connected;
+    const L = (window.AD_I18N?.langs || [['en', 'English']]);
+    const curName = (L.find((l) => l[0] === S.lang) || L[0])[1];
+    const html = langs
+      ? `<button class="am-i am-back" data-acct-back type="button">${I.left}<span>Language</span></button><div class="sep"></div><div class="am-langs">${L.map(([k, n]) => `<button class="am-i${k === S.lang ? ' on' : ''}" data-lang="${k}" type="button"><span>${esc(n)}</span>${k === S.lang ? I.tick : ''}</button>`).join('')}</div>`
+      : `<button class="am-i" data-acct="usage" type="button">${I.gauge}<span>Allowances</span></button>
+        <button class="am-i" data-acct="settings" type="button">${I.gear}<span>Settings</span><kbd>Ctrl ,</kbd></button>
+        <button class="am-i" data-acct-langs type="button">${I.lang}<span>Language</span><em class="am-val">${esc(curName)}</em>${I.right}</button>
+        <div class="sep"></div>
+        <button class="am-i" data-acct="agents" type="button">${I.user}<span>Agents</span></button>
+        <button class="am-i" data-acct="plugins" type="button">${I.plug}<span>Plugins</span></button>
+        <button class="am-i" data-acct="chrome" type="button">${I.globe}<span>${linked ? 'Chrome linked' : 'Link Chrome'}</span>${linked ? `<em class="am-val">${S.tabs.length} tabs</em>` : ''}</button>
+        <button class="am-i" data-acct="export" type="button">${I.download}<span>Save all chats</span></button>
+        <div class="am-ver">AgentDock ${APP_VERSION}</div>`;
+    const m = $('menu');
+    m.classList.remove('hidden');
+    openMenu(box, html, false, 'acct-menu');
+    const r = box.getBoundingClientRect();
+    m.style.width = r.width + 'px';
+    m.style.left = r.left + 'px';
+    m.style.top = Math.max(10, r.top - m.offsetHeight - 6) + 'px';
   }
   const closeMenu = () => { $('menu').classList.add('hidden'); $('menu').classList.remove('acct-menu'); $('menu').innerHTML = ''; syncBrowser(); };
   function modelMenuHtml() {
@@ -824,7 +898,7 @@
         stage.__mode = 'hello';
         stage.__h = null;
         const names = S.profiles.filter(ready).slice(0, 3).map(nameOf);
-        stage.innerHTML = `<div class="hello"><h1>What are we working on?</h1><div id="comp"></div>
+        stage.innerHTML = `<div class="hello bare"><h1>What are we working on?</h1><div id="comp"></div>
           <div class="suggest">${['Fix a bug on the website', 'Check my Play Console', 'Plan the next app update'].map((s) => `<button data-suggest="${esc(s)}" type="button">${esc(s)}</button>`).join('')}</div></div>`;
         stage.__names = names;
       }
@@ -879,7 +953,7 @@
     if (active && JSON.stringify(ids) !== JSON.stringify(UI().gtabs || [])) setTimeout(() => saveUi({ gtabs: ids }), 0);
     const tab = (g) => {
       const live = g.run?.running || g.busy;
-      return `<div class="gtab${g.id === active ? ' on' : ''}" data-open-group="${esc(g.id)}" role="tab" aria-selected="${g.id === active}" title="${esc(g.title || 'Group chat')}"><span class="stack n${Math.min(3, g.agents.length)}">${g.agents.slice(0, 3).map((a) => av(profile(a.id), 'xs')).join('')}</span><span class="gt-t">${esc(g.title || 'Group chat')}</span>${live ? '<span class="tspin"></span>' : ''}<button class="gt-x" data-gtab-close="${esc(g.id)}" type="button" title="Close tab" aria-label="Close tab">${I.x}</button></div>`;
+      return `<div class="gtab${g.id === active ? ' on' : ''}" data-open-group="${esc(g.id)}" role="tab" aria-selected="${g.id === active}" title="${esc(g.title || 'Group chat')}">${facePile(g.agents.map((a) => a.id), 4)}<span class="gt-t">${esc(g.title || 'Group chat')}</span>${live ? '<span class="tspin"></span>' : ''}<button class="gt-x" data-gtab-close="${esc(g.id)}" type="button" title="Close tab" aria-label="Close tab">${I.x}</button></div>`;
     };
     return `<div class="gtabs" role="tablist">${ids.map((id) => S.groups.find((g) => g.id === id)).filter(Boolean).map(tab).join('')}${active ? '' : '<div class="gtab on new"><span class="gt-t">New group chat</span></div>'}<button class="gtab-add" id="open-group-tab" type="button" title="New group chat (Ctrl G)" aria-label="New group chat">${I.plus}</button></div>`;
   }
@@ -901,21 +975,21 @@
     const opt = (attr, val, on, title, sub, extra = '') => `<div class="gs-opt${on ? ' on' : ''}" ${attr}="${val}" role="button" tabindex="0"><span class="radio"></span><span class="gs-ot"><b>${title}</b><small>${sub}</small></span>${extra}</div>`;
     const pj = projectById(g.project);
     put(stage, `${gtabsHtml(null)}<div class="page solid has-gtabs"><div class="gsetup">
-      <div class="gs-head"><h2>${editing ? 'Group settings' : 'New group chat'}</h2><p class="muted">Pick who joins, how they take turns and who does the hands-on work.</p></div>
-      <section class="gs-sec"><div class="gs-sh"><h4>People</h4><span>${g.agents.length} picked · up to 8</span></div>
+      <div class="gs-head"><h1>${editing ? 'Group settings' : 'New group chat'}</h1><p>Several agents in one chat. They read each other's replies and work it out together.</p></div>
+      <section class="gs-sec"><div class="gs-sh"><h4>1. Who joins</h4><span>${g.agents.length} picked · up to 8</span></div>
         <div class="gs-people">${people.map(row).join('')}</div></section>
-      <section class="gs-sec"><div class="gs-sh"><h4>How they talk</h4></div>
+      <section class="gs-sec"><div class="gs-sh"><h4>2. How they talk</h4></div>
         <div class="gs-opts">
           ${opt('data-gs-mode', 'turns', g.mode === 'turns', 'Take turns', 'Each agent answers in order, a set number of times. Predictable and quick.',
             g.mode === 'turns' ? `<span class="gs-rep">${[1, 2, 3, 5].map((n) => `<button class="${g.replies === n ? 'on' : ''}" data-gs-rep="${n}" type="button">${n}×</button>`).join('')}</span>` : '')}
           ${opt('data-gs-mode', 'free', g.mode === 'free', 'Free flow', 'Everyone thinks at once and speaks when they have something. When one speaks, the others stop and rethink, so nobody talks over anyone or goes round in circles.')}
         </div></section>
-      <section class="gs-sec"><div class="gs-sh"><h4>Permissions</h4></div>
+      <section class="gs-sec"><div class="gs-sh"><h4>3. Who can make changes</h4></div>
         <div class="gs-opts">
-          ${opt('data-gs-work', '0', !g.work, 'Restricted', 'Discussion only. Nobody edits files, runs commands or uses Chrome.')}
-          ${opt('data-gs-work', '1', g.work, 'Lead can make changes', 'One agent (the lead) edits files, uses Chrome and pushes. The others advise and help.')}
+          ${opt('data-gs-work', '0', !g.work, 'Nobody, just talk', 'They discuss and plan. Nobody edits files, runs commands or uses Chrome.')}
+          ${opt('data-gs-work', '1', g.work, 'One lead agent', 'The lead edits files, uses Chrome and pushes. The others advise. Pick the lead in the list above.')}
         </div></section>
-      <section class="gs-sec"><div class="gs-sh"><h4>Project</h4></div>
+      <section class="gs-sec"><div class="gs-sh"><h4>4. Project</h4><span>Optional</span></div>
         <button class="gs-sel wide" data-gmenu="proj|" type="button">${I.box}<span>${esc(pj ? pj.name : 'No project')}</span>${I.down}</button></section>
       <div class="gs-foot"><button class="btn ghost" data-gs-cancel type="button">Cancel</button><button class="btn" data-gs-start type="button" ${g.agents.length ? '' : 'disabled'}>${editing ? 'Save' : `Start group chat${g.agents.length ? ` with ${g.agents.length}` : ''}`}</button></div>
     </div></div>`);
@@ -939,7 +1013,7 @@
     if (stage.__mode !== 'group:' + g.id) {
       stage.__mode = 'group:' + g.id;
       stage.__h = null;
-      stage.innerHTML = `<div class="call"><div class="gtabs-host" id="g-tabs"></div><div class="call-top"><div class="tiles" id="g-tiles"></div><div class="call-bar" id="g-bar"></div></div><div class="scroll" id="scroll"><div class="col" id="thread"></div></div><div id="comp"></div></div>`;
+      stage.innerHTML = `<div class="call"><div class="gtabs-host" id="g-tabs"></div><div class="call-top strip"><div class="mtiles" id="g-tiles"></div><div class="call-bar" id="g-bar"></div></div><div class="scroll" id="scroll"><div class="col" id="thread"></div></div><div id="comp"></div></div>`;
       $('scroll').__stick = true;
     }
     put($('g-tabs'), gtabsHtml(g.id));
@@ -949,25 +1023,26 @@
     if (box.__sig !== sig) {
       box.__sig = sig;
       box.style.setProperty('--n', g.agents.length);
-      box.innerHTML = g.agents.map((a, i) => { const p = profile(a.id); return `<div class="tile" data-tile="${esc(a.id)}" style="--c:${colorOf(p)};--i:${i}" data-gmenu="call|${esc(a.id)}">
-        <div class="tile-av">${av(p, 'md')}</div><div class="tile-txt"><div class="tile-name"><b>${esc(nameOf(p) || a.id)}</b><span class="tile-tag"></span></div><div class="tile-model"></div></div><div class="tile-st"></div></div>`; }).join('');
+      box.innerHTML = g.agents.map((a, i) => { const p = profile(a.id); return `<button class="mtile2" data-tile="${esc(a.id)}" style="--c:${colorOf(p)};--i:${i}" data-gmenu="call|${esc(a.id)}" type="button">
+        <span class="mt-av">${av(p, 'sm')}<i class="mt-dot"></i></span><span class="mt-txt"><span class="mt-name"><b>${esc(nameOf(p) || a.id)}</b><span class="tile-tag"></span></span><span class="tile-st"></span><span class="tile-model"></span></span></button>`; }).join('');
     }
     for (const a of g.agents) {
       const el = box.querySelector(`[data-tile="${CSS.escape(a.id)}"]`);
       if (!el) continue;
       const st = tileStatus(g, a);
       const speaking = g.run?.running && (g.mode === 'free' ? ['thinking', 'working'].includes(g.run.status?.[a.id]?.state) && g.run.status[a.id].state === 'working' : g.run.speaking === a.id);
-      el.className = `tile ${st.cls}${speaking ? ' speaking' : ''}`;
+      el.className = `mtile2 ${st.cls}${speaking ? ' speaking' : ''}`;
+      el.title = `${nameOf(profile(a.id)) || a.id} · ${agentLine(a)}`;
       put(el.querySelector('.tile-tag'), g.work && g.lead === a.id ? 'Lead' : '');
       put(el.querySelector('.tile-model'), esc(agentLine(a)));
-      put(el.querySelector('.tile-st'), `${st.live ? '<span class="tspin"></span>' : ''}<span>${esc(st.text)}</span>`);
+      put(el.querySelector('.tile-st'), esc(st.text));
     }
     const running = Boolean(g.run?.running);
     put($('g-bar'), `<span class="cb-mode">${esc(modeText(g))}${g.work ? ` · <b class="amber">${esc(nameFor(g.lead))} can make changes</b>` : ''}</span>
       ${running ? `<span class="cb-turn"><span class="cb-prog"><i style="width:${Math.round((g.run.turn / Math.max(1, g.run.maxTurns)) * 100)}%"></i></span>Turn ${g.run.turn}${g.mode === 'free' ? '' : ` of ${g.run.maxTurns}`}</span>` : ''}
       <span class="grow"></span>
       ${running ? `<button class="cb-btn stop" data-stop type="button">${I.stop}Stop</button>` : ''}
-      <button class="cb-btn" data-gs-edit type="button">${I.gear}Settings</button>`);
+      <button class="cb-btn ic" data-gs-edit type="button" title="Group settings">${I.gear}</button>`);
     let html = '';
     const gAll = g.messages || [];
     const gFrom = S.showAll.has(g.id) ? 0 : Math.max(0, gAll.length - 80);
@@ -981,7 +1056,7 @@
     }
     const busyNow = running ? g.agents.filter((a) => ['thinking', 'working', 'rethinking'].includes(g.run.status?.[a.id]?.state)) : [];
     if (running && g.mode === 'free' && busyNow.length) {
-      html += `<div class="msg"><div class="live flow"><div class="now"><span class="stack n${Math.min(3, busyNow.length)}">${busyNow.slice(0, 3).map((a) => av(profile(a.id), 'xs', true)).join('')}</span><b>${esc(busyNow.map((a) => nameFor(a.id)).join(', '))}</b><span class="cur">${busyNow.length > 1 ? 'are' : 'is'} ${busyNow.some((a) => g.run.status[a.id].state === 'working') ? 'working' : 'thinking'}…</span></div></div></div>`;
+      html += `<div class="msg"><div class="live flow"><div class="now">${facePile(busyNow.map((a) => a.id), 4)}<b>${esc(busyNow.map((a) => nameFor(a.id)).join(', '))}</b><span class="cur">${busyNow.length > 1 ? 'are' : 'is'} ${busyNow.some((a) => g.run.status[a.id].state === 'working') ? 'working' : 'thinking'}…</span></div></div></div>`;
     } else if (running && g.run.speaking) {
       const p = profile(g.run.speaking);
       const st = g.run.status?.[g.run.speaking];
@@ -1123,7 +1198,7 @@
     const row = (p) => { const st = stateOf(p); return `<tr data-agent="${esc(p.id)}" class="click"><td><span class="u-who">${av(p, 'sm')}<span><b>${esc(nameOf(p))}</b><small>${esc(kindOf(p))}</small></span></span></td>
       <td>${p.extra ? `<span class="u-na">${kindOf(p) === 'API key' ? 'Paid per use' : 'Not reported'}</span>` : usageBar(p.usage?.five_hour)}</td><td>${p.extra ? '<span class="u-na">—</span>' : usageBar(p.usage?.weekly)}</td><td class="u-st ${esc(st.cls)}">${esc(st.text)}</td></tr>`; };
     put($('stage'), `<div class="page solid"><div class="col wide pg">
-      <header class="pg-top"><h1>Usage</h1><p>What each connected agent has left. Plans refill on their own; API keys are billed by the provider.</p></header>
+      <header class="pg-top"><h1>Allowances</h1><p>What each connected agent has left. Plans refill on their own; API keys are billed by the provider.</p></header>
       ${plans.length ? `<table class="u-table"><thead><tr><th>Agent</th><th>5-hour limit</th><th>Weekly limit</th><th>Status</th></tr></thead><tbody>${plans.map(row).join('')}</tbody></table>` : '<p class="pg-empty">No agents signed in yet.</p>'}
       ${keys.length ? `<h2 class="pg-h2">API keys and other agents</h2><table class="u-table"><thead><tr><th>Agent</th><th>5-hour limit</th><th>Weekly limit</th><th>Status</th></tr></thead><tbody>${keys.map(row).join('')}</tbody></table>` : ''}
       <p class="pg-note">Claude and ChatGPT only report limits for some plans. Pictures made through ChatGPT use the ChatGPT allowance, not Codex.</p>
@@ -1154,29 +1229,23 @@
     const list = orderedProfiles().filter((p) => p.signedIn || p.extra || p.provider === 'gemini' || p.auth_flow);
     const rows = list.map((p) => ({ p, s: agentStatus(p) }));
     const n = (k) => rows.filter((r) => r.s.key === k).length;
-    const sum = [['connected', 'Connected', n('connected')], ['working', 'Working now', n('working')], ['attention', 'Needs attention', n('attention')], ['off', 'Not available', n('off')]];
-    const total = Math.max(1, rows.length);
+    const facts = [[n('connected'), 'connected'], [n('working'), 'working'], [n('attention'), 'need attention'], [n('off'), 'not available']].filter((f) => f[0]);
     const rowOf = ({ p, s }) => {
       const u = p.usage?.five_hour?.percent;
       const acct = p.email || (p.extra ? p.site : PROV[p.provider] || '');
-      return `<button class="ag-row" data-agent="${esc(p.id)}" data-drag-agent="${esc(p.id)}" draggable="true" type="button">
-        <span class="ag-who"><span class="ag-grip" title="Drag to reorder">${I.grip}</span>${av(p, '')}<span class="ag-t"><b>${esc(nameOf(p))}</b><small>${esc(acct)}</small></span></span>
-        <span class="ag-kind">${esc(kindOf(p))}</span>
-        <span class="ag-use">${u != null ? `<span class="ag-bar"><i style="width:${Math.min(100, Math.round(u))}%"></i></span><em>${Math.round(u)}%</em>` : '<em class="na">—</em>'}</span>
-        <span class="ag-stc">${statusBadge(s)}</span>
-        ${I.right}</button>`;
+      return `<button class="agx-row" data-agent="${esc(p.id)}" data-drag-agent="${esc(p.id)}" draggable="true" type="button">
+        <span class="agx-grip" title="Drag to reorder">${I.grip}</span>${av(p, '')}
+        <span class="agx-t"><b>${esc(nameOf(p))}</b><small>${esc(acct)}</small></span>
+        <span class="agx-kind">${esc(kindOf(p))}</span>
+        <span class="agx-use">${u != null ? `<span class="ag-bar"><i style="width:${Math.min(100, Math.round(u))}%;background:${colorOf(p)}"></i></span><em>${Math.round(u)}%</em>` : '<em class="na">—</em>'}</span>
+        <span class="agx-st">${statusBadge(s)}</span>${I.right}</button>`;
     };
-    put($('stage'), `<div class="page solid"><div class="col wide">
-      <div class="pg-head"><div><h2>Agents</h2><p class="muted">Everyone AgentDock can hand work to. Drag to change the order.</p></div>
-        <button class="btn" data-go-add type="button">${I.plus}Add agent</button></div>
-      <div class="ag-sum">
-        ${sum.map(([k, l, v]) => `<div class="sum-i ${k}"><span class="sum-n">${v}</span><span class="sum-l">${l}</span></div>`).join('')}
-        <div class="sum-bar">${sum.filter((x) => x[2]).map(([k, , v]) => `<i class="${k}" style="flex:${v / total}"></i>`).join('')}</div>
-      </div>
-      <div class="ag-table">
-        <div class="ag-headrow"><span>Agent</span><span>Type</span><span>5-hour use</span><span>Status</span><span></span></div>
-        ${rows.map(rowOf).join('') || '<p class="muted" style="padding:20px">No agents yet. Press Add agent.</p>'}
-      </div>
+    put($('stage'), `<div class="page solid"><div class="agx">
+      <header class="agx-head"><div><h1>Agents</h1><p>${facts.map(([v, l]) => `<span>${v} ${l}</span>`).join('') || 'No agents yet'}</p></div>
+        <button class="btn" data-go-add type="button">${I.plus}Add agent</button></header>
+      <div class="agx-cols"><span></span><span>Agent</span><span>Type</span><span>5-hour use</span><span>Status</span><span></span></div>
+      <div class="agx-list">${rows.map(rowOf).join('') || '<p class="muted" style="padding:20px 0">No agents yet. Press Add agent.</p>'}</div>
+      <p class="agx-fine">Drag a row to change the order agents are picked in.</p>
     </div></div>`);
   }
   function renderAgent() {
@@ -1203,6 +1272,7 @@
       : p.provider !== 'gemini' ? `<button class="btn ghost" data-signin="${esc(p.id)}" type="button">${p.signedIn && !p.tokenExpired ? 'Sign in again' : 'Sign in'}</button>` : '';
     const extraNote = p.extra ? (p.kind === 'web' ? `Talks to ${p.site} in your Chrome. Be signed in there.` : p.kind === 'local' ? (p.signedIn ? 'Running on this PC.' : 'Start the app on this PC and load a model. AgentDock finds it by itself.') : p.kind === 'cli' ? (!p.installed ? 'Installing…' : p.needs_key ? (p.has_key ? 'Your key is saved on this PC.' : 'Paste a key below to start.') : '') : '') : '';
     put(stage, `<div class="page solid"><div class="agp">
+      <button class="pg-back" data-back="agents" type="button">${I.left}Agents</button>
       <header class="agp-head">
         ${av(p, 'lg')}
         <div class="agp-id"><h1>${esc(nameOf(p))}</h1><div class="agp-sub"><span>${esc(PROV[p.provider] || p.label || p.provider)}</span>${p.email ? `<span>${esc(p.email)}</span>` : ''}${p.plan && !/_/.test(p.plan) ? `<span>${esc(p.plan)}</span>` : ''}${statusBadge(s)}</div></div>
@@ -1226,40 +1296,61 @@
       </div>
     </div></div>`);
   }
-  const KIND = { cli: ['Coding apps', 'Installed for you. Paste a free key and it is ready.'], web: ['Websites in your Chrome', 'Nothing to install. Just be signed in to the site in Chrome.'], local: ['On this PC', 'Free and private. Runs on your own computer.'], api: ['With an API key', 'Paste a key from the service. Many have free tiers.'] };
+  const KIND = { cli: ['Coding apps', 'Installed for you. Paste a free key and it is ready.'], web: ['Websites', 'Nothing to install. Just be signed in to the site in Chrome.'], local: ['On this PC', 'Free and private. Runs on your own computer.'], api: ['With an API key', 'Paste a key from the service. Many have free tiers.'] };
+  // Logos are stored with the app (desktop/brand), so they show at once and never sit on a white square.
+  const BRAND = { claude: 'claude', codex: 'openai', 'gemini-cli': 'googlegemini', 'qwen-code': 'qwen', opencode: 'opencode', copilot: 'githubcopilot', amp: 'sourcegraph', kimi: 'kimi', 'claude-api': 'claude', 'codex-api': 'openai', ollama: 'ollama', lmstudio: 'lmstudio', openrouter: 'openrouter', 'google-ai': 'googlegemini', mistral: 'mistralai', 'github-models': 'github', deepseek: 'deepseek', openai: 'openai', anthropic: 'anthropic', xai: 'x', 'web-gemini': 'googlegemini', 'web-deepseek': 'deepseek', 'web-grok': 'x', 'web-perplexity': 'perplexity', 'web-mistral': 'mistralai', 'web-qwen': 'qwen', 'web-kimi': 'kimi', 'web-huggingchat': 'huggingface' };
+  const TINT = { claude: '#d97757', anthropic: '#d97757', openai: '#10a37f', googlegemini: '#4f8cff', qwen: '#7c6cf2', opencode: '#e4e4e7', githubcopilot: '#8957e5', sourcegraph: '#ff5543', kimi: '#e4e4e7', ollama: '#e4e4e7', lmstudio: '#6d6af5', openrouter: '#94a3b8', mistralai: '#ff7000', github: '#9ca3af', deepseek: '#4d6bfe', x: '#e4e4e7', perplexity: '#20b8cd', huggingface: '#ffcc33', grok: '#e4e4e7' };
+  const brandOf = (c) => (c.key === 'grok' ? 'grok' : BRAND[c.key] || '');
+  function brandMark(c, cls = 'bn-mark') {
+    const b = brandOf(c);
+    if (b === 'grok' && LOGOS.grok) return `<span class="${cls} svg">${LOGOS.grok}</span>`;
+    if (b) return `<img class="${cls}" src="/desktop/brand/${b}.svg" alt="" />`;
+    return `<span class="${cls} mono">${esc((c.name || '?')[0])}</span>`;
+  }
   function extraLogo(c, big = false) {
-    const src = c.icon ? `https://cdn.simpleicons.org/${encodeURIComponent(c.icon)}` : fav(c.site);
-    return `<span class="plogo${big ? ' big' : ''}"><img src="${esc(src)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${esc(fav(c.site))}'" /></span>`;
+    return `<span class="plogo dark${big ? ' big' : ''}">${brandMark(c, 'pl-mark')}</span>`;
   }
   async function loadExtras() { try { S.extras = (await api('/api/extras')).catalog; } catch (e) { toast(e.message, true); S.extras = []; } }
+  // A banner: black, the maker's mark large and tilted on the right, the name in plain text.
+  function banner(c, big = false) {
+    const added = S.profiles.filter((p) => p.provider === c.key).length;
+    const attr = `data-${c.builtin ? 'add' : 'xadd'}="${esc(c.key)}"`;
+    const cta = added && c.builtin ? 'Add another' : added ? 'Added' : /free/i.test(c.price) ? 'Add · Free' : 'Add';
+    return `<button class="bn${big ? ' big' : ''}${added && !c.builtin ? ' is-on' : ''}" style="--t:${TINT[brandOf(c)] || '#a1a1aa'}" ${added && !c.builtin ? 'disabled' : attr} type="button">
+      <span class="bn-art" aria-hidden="true">${brandMark(c)}</span>
+      <span class="bn-txt"><b>${esc(c.name)}</b>${big ? `<p>${esc(c.desc)}</p>` : ''}</span>
+      <span class="bn-foot"><span class="bn-price">${esc(c.by)} · ${esc(c.price)}</span><span class="bn-cta">${added && !c.builtin ? I.tick : ''}${cta}</span></span>
+    </button>`;
+  }
   function renderAdd() {
     $('stage').__mode = 'add';
-    if (!S.extras) { put($('stage'), `<div class="page solid"><div class="col wide">${skelHead()}${skelRows(8)}</div></div>`); loadExtras().then(render); return; }
+    if (!S.extras) { put($('stage'), `<div class="page solid"><div class="addp"><div class="bn-feat">${'<div class="bn big sk-bn"></div>'.repeat(3)}</div></div></div>`); loadExtras().then(render); return; }
     const waiting = S.profiles.filter((p) => p.auth_flow?.status === 'waiting');
     const q = (S.addQ || '').toLowerCase();
     const match = (c) => !q || (c.name + ' ' + c.by + ' ' + c.desc + ' ' + c.price).toLowerCase().includes(q);
     const main = [
-      { key: 'claude', name: 'Claude', by: 'Anthropic', site: 'claude.ai', icon: 'claude', price: 'Pro / Max', desc: 'Claude Code and Claude Chat with your Claude account. Add as many accounts as you like.', builtin: true, kind: 'sub' },
-      { key: 'codex', name: 'ChatGPT', by: 'OpenAI', site: 'chatgpt.com', price: 'Plus / Pro', desc: 'Codex and ChatGPT with your ChatGPT account. Add as many accounts as you like.', builtin: true, kind: 'sub' },
-      { key: 'grok', name: 'Grok', by: 'xAI', site: 'grok.com', price: 'SuperGrok', desc: 'Grok Build with your xAI account.', builtin: true, kind: 'sub' },
+      { key: 'claude', name: 'Claude', by: 'Anthropic', site: 'claude.ai', price: 'Pro / Max plan', desc: 'Claude Code and Claude Chat on your Claude plan.', builtin: true, kind: 'sub' },
+      { key: 'codex', name: 'ChatGPT', by: 'OpenAI', site: 'chatgpt.com', price: 'Plus / Pro plan', desc: 'Codex and ChatGPT on your ChatGPT plan.', builtin: true, kind: 'sub' },
+      { key: 'grok', name: 'Grok', by: 'xAI', site: 'grok.com', price: 'SuperGrok plan', desc: 'Grok Build on your SuperGrok plan.', builtin: true, kind: 'sub' },
     ];
-    const TYPE = { sub: 'Subscription', cli: 'Coding app', web: 'Website', local: 'On this PC', api: 'API key' };
-    const list = [...main, ...(S.extras || [])].filter(match);
-    const row = (c) => {
-      const added = S.profiles.filter((p) => p.provider === c.key).length;
-      return `<div class="al-row">
-        ${extraLogo(c)}
-        <span class="al-t"><b>${esc(c.name)}<em>${esc(c.by)}</em></b><small>${esc(c.desc)}</small></span>
-        <span class="al-type">${esc(TYPE[c.kind] || '')}</span>
-        <span class="al-price${/free/i.test(c.price) ? ' free' : ''}">${esc(c.price)}</span>
-        <span class="al-act">${added && c.builtin ? `<button class="btn sm ghost" data-${c.builtin ? 'add' : 'xadd'}="${esc(c.key)}" type="button">Add another</button>` : added ? `<span class="al-on">${I.tick}Added</span>` : `<button class="btn sm" data-${c.builtin ? 'add' : 'xadd'}="${esc(c.key)}" type="button">Add</button>`}</span>
-      </div>`;
-    };
-    put($('stage'), `<div class="page solid"><div class="col wide">
-      <div class="pg-head"><div><h2>Add an agent</h2><p class="muted">Most connect in two clicks. Plenty are free.</p></div></div>
-      <label class="psearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="add-q" placeholder="Search ${list.length} agents" value="${esc(S.addQ || '')}" autocomplete="off" /></label>
+    const all = [...main, ...(S.extras || [])];
+    const found = all.filter(match);
+    let body = '';
+    if (q) body = `<div class="bn-grid">${found.map((c) => banner(c)).join('') || '<p class="pg-empty">No agents match.</p>'}</div>`;
+    else {
+      body = `<div class="bn-feat">${main.map((c) => banner(c, true)).join('')}</div>`;
+      for (const k of ['cli', 'local', 'api', 'web']) {
+        const group = (S.extras || []).filter((c) => c.kind === k);
+        if (!group.length) continue;
+        body += `<section class="bn-sec"><div class="bn-sh"><h2>${KIND[k][0]}</h2><p>${KIND[k][1]}</p></div><div class="bn-grid">${group.map((c) => banner(c)).join('')}</div></section>`;
+      }
+    }
+    put($('stage'), `<div class="page solid"><div class="addp">
+      <button class="pg-back" data-back="agents" type="button">${I.left}Agents</button>
+      <header class="add-hero"><div><h1>Add an agent</h1><p>Most connect in two clicks. Plenty are free.</p></div>
+        <label class="psearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="add-q" placeholder="Search ${all.length} agents" value="${esc(S.addQ || '')}" autocomplete="off" /></label></header>
       ${waiting.length ? `<div class="al-wait">${waiting.map((p) => `<div class="wait-row">${av(p, 'sm')}<span class="grow">${esc(nameOf(p))} is waiting for you to finish signing in.</span><button class="btn sm ghost" data-agent="${esc(p.id)}" type="button">Open</button></div>`).join('')}</div>` : ''}
-      <div class="al-list">${list.map(row).join('') || '<div class="agc-empty">No agents match.</div>'}</div>
+      ${body}
     </div></div>`);
     renderXSheet();
   }
@@ -1408,6 +1499,18 @@
     return `<div class="psec"><h5>Media<span class="h5n">${pics.length}</span>${pages > 1 ? `<span class="pager"><button data-mpage="-1" type="button" ${pg ? '' : 'disabled'}>${I.left}</button><span>${pg + 1} / ${pages}</span><button data-mpage="1" type="button" ${pg < pages - 1 ? '' : 'disabled'}>${I.right}</button></span>` : ''}</h5>
       <div class="mgrid">${show.map((i) => `<button class="mtile" data-zoom="/media/${esc(i.id)}" type="button" title="${esc(i.name || '')}"><img src="/media/${esc(i.id)}" alt="" loading="lazy" /></button>`).join('')}</div></div>`;
   }
+  const panelSkel = () => `<div class="psk">${[0, 1, 2].map((i) => `<div class="psk-sec" style="--d:${i * 80}ms"><span class="sk" style="width:38%;height:10px"></span><span class="sk" style="width:92%"></span><span class="sk" style="width:76%"></span><span class="sk" style="width:84%"></span></div>`).join('')}</div>`;
+  // Connectors: the plugins (MCP servers) this chat's agent can use, like Claude and Codex show.
+  function connSection(x) {
+    const id = x?.account || pick().account;
+    const p = profile(id);
+    if (!p) return '';
+    if (!S.plugins) { if (!S.plugLoading) { S.plugLoading = true; loadPlugins().finally(() => { S.plugLoading = false; renderPanel(); }); } return `<div class="psec"><h5>Connectors</h5><div class="psk-sec"><span class="sk" style="width:70%"></span><span class="sk" style="width:55%"></span></div></div>`; }
+    const on = S.plugins.filter((c) => (c.installedOn || []).includes(id));
+    return `<div class="psec"><h5>Connectors<span class="h5n">${on.length}</span><button class="link-btn" data-acct="plugins" type="button">Manage</button></h5>
+      ${on.length ? `<div class="conn">${on.slice(0, 12).map((c) => `<div class="conn-r">${plugLogo(c)}<span class="conn-n">${esc(c.name)}</span><span class="conn-on">On</span></div>`).join('')}</div>`
+        : `<p class="conn-none">${esc(nameOf(p))} has no connectors yet. <button class="link" data-acct="plugins" type="button">Add one</button></p>`}</div>`;
+  }
   /* ---------- right panel: one window, tools along the top ---------- */
   const PTOOLS = [['details', 'Details', I.info], ['browser', 'Browser', I.globe], ['terminal', 'Terminal', I.term], ['files', 'Files', I.folder]];
   const DEVICES = [['fill', 'Fit panel', I.fill, 0, 0], ['laptop', 'Laptop 1280', I.laptop, 1280, 800], ['tablet', 'Tablet 820', I.tablet, 820, 1180], ['phone', 'Phone 390', I.phone, 390, 844]];
@@ -1433,10 +1536,18 @@
     put($('ptools'), PTOOLS.map(([k, label, ic], i) => `<button class="ptool${k === tool ? ' on' : ''}" data-ptool="${k}" type="button" role="tab" aria-selected="${k === tool}" aria-label="${label}" title="${label} (Ctrl ${i + 1})">${ic}</button>`).join(''));
     for (const [k] of PTOOLS) $('pt-' + k).classList.toggle('on', k === tool);
     if (tool === 'details') {
+      const pkey = S.view + ':' + (S.view === 'group' ? S.groupId : S.curId || '');
+      const ready_ = S.view === 'group' ? S.group : S.view !== 'chat' || !S.curId || S.cur;
+      if (!ready_) { panel.__for = null; put($('pbody'), panelSkel()); syncBrowser(); return; }
+      if (panel.__for !== pkey) {
+        panel.__for = pkey; put($('pbody'), panelSkel()); clearTimeout(panel.__t);
+        panel.__t = setTimeout(() => { if (panel.__for === pkey) renderPanel(); }, 120);
+        syncBrowser(); return;
+      }
       const x = S.view === 'chat' ? S.cur : null;
       const g = S.view === 'group' ? S.group : null;
       const html = g ? groupPanel(g) + mediaSection(g.messages) + chromeSection(null) + activitySection(null)
-        : (S.view === 'chat' ? envSection(x) : '') + ctxSection(x) + mediaSection(x?.messages) + outputsSection(x) + chromeSection(x) + activitySection(x);
+        : (S.view === 'chat' ? envSection(x) : '') + connSection(x) + ctxSection(x) + mediaSection(x?.messages) + outputsSection(x) + chromeSection(x) + activitySection(x);
       put($('pbody'), html);
     } else if (tool === 'browser') renderBrowserTool();
     else if (tool === 'terminal') renderTermTool();
@@ -1911,7 +2022,7 @@
   const KEYS = [['Ctrl K', 'Search everything'], ['Ctrl N', 'New chat'], ['Ctrl G', 'New group chat'], ['Ctrl F', 'Find in this chat'], ['Ctrl B', 'Show or hide the sidebar'], ['Ctrl J', 'Show or hide the right panel'], ['Ctrl 1 to 4', 'Details, Browser, Terminal, Files'], ['Alt ↑ / Alt ↓', 'Previous or next chat'], ['Ctrl ,', 'Settings'], ['Ctrl /', 'This list'], ['Enter', 'Send'], ['Shift Enter', 'New line'], ['Ctrl V', 'Paste a screenshot'], ['Esc', 'Close a menu or box']];
   function renderSettings() {
     $('stage').__mode = 'settings';
-    const tabs = [['general', 'General'], ['agents', 'Limits and costs'], ['folders', 'Folder access'], ['look', 'Appearance'], ['chrome', 'Browser'], ['data', 'Data'], ['logs', 'Logs'], ['keys', 'Shortcuts'], ['about', 'About']];
+    const tabs = [['general', 'General'], ['agents', 'Limits and costs'], ['folders', 'Folder access'], ['look', 'Appearance'], ['chrome', 'Browsers'], ['data', 'Data'], ['logs', 'Logs'], ['keys', 'Shortcuts'], ['about', 'About']];
     const pp = profile(store.get('pick', {}).account);
     const arch = S.sessions.filter((y) => y.archived).length;
     let body = '';
@@ -1962,8 +2073,11 @@
         ${setRow('Text size', '', seg('textSize', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']]))}
         ${setRow('Less motion', 'Turns off sliding and fading.', sw('lessMotion'))}
       </div>`;
-    if (S.setTab === 'chrome') body = `<div class="sgroup"><h4>Browser</h4>
-        ${setRow('Agents browse with', 'The built-in browser is faster and lets agents test phone and tablet sizes. Your Chrome has your passwords and extensions.', `<div class="seg-row"><button class="${S.hubSettings.agentBrowser === 'builtin' ? '' : 'on'}" data-agent-browser="chrome" type="button">Your Chrome</button><button class="${S.hubSettings.agentBrowser === 'builtin' ? 'on' : ''}" data-agent-browser="builtin" type="button">Built-in browser</button></div>`)}
+    if (S.setTab === 'chrome') body = `<div class="sgroup"><h4>Browsers</h4>
+        <p class="shelp">Agents use the first browser on this list that is open and linked. If it isn't, they move to the next one.</p>
+        ${browserList()}
+      </div><div class="sgroup"><h4>Your browser</h4>
+        ${'' && setRow('Agents browse with', 'The built-in browser is faster and lets agents test phone and tablet sizes. Your Chrome has your passwords and extensions.', `<div class="seg-row"><button class="${S.hubSettings.agentBrowser === 'builtin' ? '' : 'on'}" data-agent-browser="chrome" type="button">Your Chrome</button><button class="${S.hubSettings.agentBrowser === 'builtin' ? 'on' : ''}" data-agent-browser="builtin" type="button">Built-in browser</button></div>`)}
         ${setRow('Import from Chrome', 'Copies your sign-ins (cookies) and history into the built-in browser. Chrome keeps your passwords locked to itself, so they can\'t be copied; sign in once and the built-in browser remembers.', `<button class="btn sm ghost" data-br-import type="button"${S.chrome?.connected ? '' : ' disabled title="Connect Chrome first"'}>Import</button>`)}
         ${setRow(S.chrome?.connected ? 'Chrome connected' : 'Chrome not connected', S.chrome?.connected ? `${S.tabs.length} tabs open. ${S.chromeUsers.length} agent${S.chromeUsers.length === 1 ? '' : 's'} using it now.` : 'Chat mode and agents using Chrome need this.', S.chrome?.connected ? '<span class="pill ok">Connected</span>' : '<button class="btn sm" id="chrome-line2" type="button">Connect Chrome</button>')}
         ${setRow('Tab activity', `${S.changes.length} things logged.`, S.changes.length ? '<button class="btn sm ghost" data-clear-changes type="button">Clear</button>' : '')}
@@ -1986,9 +2100,42 @@
         ${setRow('Signed app', 'The app isn\'t signed yet, so Windows may show "Unknown publisher" the first time. Signing needs a code-signing certificate, which is a paid yearly service (Microsoft Trusted Signing is the cheapest at about $10 a month).', '<span class="pill">Not signed</span>')}
       </div>`;
     put($('stage'), `<div class="page"><div class="settings">
-      <nav class="snav" aria-label="Settings sections"><h2>Settings</h2>${tabs.map(([k, l]) => `<button class="${S.setTab === k ? 'on' : ''}" data-settab="${k}" type="button">${l}</button>`).join('')}</nav>
+      <nav class="snav" aria-label="Settings sections"><h2>Settings</h2>${tabs.map(([k, l]) => `<button class="${S.setTab === k ? 'on' : ''}" data-settab="${k}" type="button">${l}</button>`).join('')}
+        <a class="mob-card" data-url="https://kapyarilabs.com/apps/agentdock/" href="#"><span class="mob-phone" aria-hidden="true"><i></i><i></i><i></i></span><b>AgentDock on your phone</b><small>Check on your agents, answer their cards and start chats from anywhere.</small><span class="mob-cta">Learn more ${I.ext}</span></a></nav>
       <div class="sbody">${body}</div>
     </div></div>`);
+  }
+  // Browser order: first choice, second choice… Chromium browsers link the same way; Firefox needs its own driver.
+  const BR_INFO = { chrome: ['googlechrome', 'Your passwords, sign-ins and extensions.'], edge: ['microsoftedge', 'Works just like Chrome. Turn on remote debugging at edge://inspect.'], brave: ['brave', 'Works just like Chrome. Turn on remote debugging at brave://inspect.'], builtin: ['', 'Built into AgentDock. Fast, and can test phone and tablet sizes.'], firefox: ['firefox', 'Firefox uses a different remote-control system. Support is being built.'] };
+  function browserOrder() {
+    const def = S.hubSettings.agentBrowser === 'builtin' ? ['builtin', 'chrome', 'edge', 'brave'] : ['chrome', 'edge', 'brave', 'builtin'];
+    const o = (S.hubSettings.browserOrder || def).filter((k) => k !== 'firefox');
+    return [...o, ...def.filter((k) => !o.includes(k))];
+  }
+  function browserList() {
+    if (!S.browsers) { if (!S.brLoading) { S.brLoading = true; api('/api/browsers').then((r) => { S.browsers = r.browsers; }).catch(() => { S.browsers = []; }).finally(() => { S.brLoading = false; if (S.view === 'settings') render(); }); } return skelRows(4); }
+    const info = Object.fromEntries(S.browsers.map((b) => [b.id, b]));
+    const order = browserOrder().filter((k) => info[k]?.installed);
+    const words = ['First choice', 'Second choice', 'Third choice', 'Fourth choice'];
+    const logo = (k) => (BR_INFO[k][0] ? `<img src="/desktop/brand/${BR_INFO[k][0]}.svg" alt="" />` : `<img class="own" src="/desktop/icon.png?v=12" alt="" />`);
+    const row = (k, i) => { const b = info[k]; return `<div class="br-row">
+        <span class="br-num">${i + 1}</span><span class="br-logo">${logo(k)}</span>
+        <span class="br-t"><b>${esc(b.name)}</b><small>${esc(BR_INFO[k][1])}</small></span>
+        <span class="br-st">${b.linked ? '<span class="pill ok">In use</span>' : k !== 'builtin' && !b.debug ? '<span class="pill">Not linked</span>' : ''}<em>${words[i] || ''}</em></span>
+        <span class="br-mv"><button class="ab" data-br-move="${k}" data-dir="-1" type="button" title="Move up" ${i ? '' : 'disabled'}>${I.up || '↑'}</button><button class="ab" data-br-move="${k}" data-dir="1" type="button" title="Move down" ${i < order.length - 1 ? '' : 'disabled'}>${I.down}</button></span>
+      </div>`; };
+    const ff = info.firefox;
+    return `<div class="br-list">${order.map(row).join('')}
+      <div class="br-row soon"><span class="br-num"></span><span class="br-logo">${logo('firefox')}</span><span class="br-t"><b>Firefox</b><small>${esc(BR_INFO.firefox[1])}${ff?.installed ? ' Firefox is installed on this PC.' : ''}</small></span><span class="br-st"><span class="pill">Coming soon</span></span><span class="br-mv"></span></div></div>`;
+  }
+  async function moveBrowser(k, dir) {
+    const o = browserOrder();
+    const i = o.indexOf(k), j = i + dir;
+    if (i < 0 || j < 0 || j >= o.length) return;
+    [o[i], o[j]] = [o[j], o[i]];
+    await hubSet({ browserOrder: o });
+    S.browsers = null;
+    toast(`${(S.browsers || []).find?.((b) => b.id === o[0])?.name || ({ chrome: 'Chrome', edge: 'Edge', brave: 'Brave', builtin: 'The AgentDock browser' })[o[0]]} is now first choice.`);
   }
   function cheapGuess(pr) { return (modelsFor(pr).find((m) => /haiku|mini|flash_lite|lite|fast/i.test(m.id + ' ' + m.label)) || {}).id || ''; }
   async function loadLogs() { try { S.logs = (await api('/api/logs')).logs || []; } catch { S.logs = []; } if (S.view === 'settings' && S.setTab === 'logs') render(); }
@@ -2464,6 +2611,7 @@
     let el;
     if ((el = t('[data-sel]'))) { e.stopPropagation(); e.preventDefault?.(); const id = el.dataset.sel; if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(id); renderSide(); return true; }
     if (t('[data-sel-clear]')) { S.sel.clear(); renderSide(); return true; }
+    if (t('[data-ag-fold]')) { store.set('agOpen', !store.get('agOpen', true)); renderSide(); return true; }
     if (t('[data-sel-all]')) { for (const it of sideItems()) S.sel.add(it.id); renderSide(); return true; }
     if ((el = t('[data-bulk]'))) {
       const ids = [...S.sel];
@@ -2504,6 +2652,7 @@
       return true;
     }
     if ((el = t('[data-rm]'))) {
+      e.stopPropagation?.();
       const [op, a, b] = el.dataset.rm.split('|');
       closeMenu();
       if (op === 'pin') { const pins = UI().pins || []; await saveUi({ pins: pins.includes(b) ? pins.filter((x) => x !== b) : [b, ...pins] }); }
@@ -2609,6 +2758,7 @@
     if (t('[data-eff-on]')) { const eff = S.hubSettings.efficiency || {}; await hubSet({ efficiency: { ...eff, on: !eff.on, models: eff.models || {} } }); return true; }
     if ((el = t('[data-eff-model]'))) { const eff = S.hubSettings.efficiency || {}; await hubSet({ efficiency: { ...eff, on: true, models: { ...(eff.models || {}), [el.dataset.effModel]: el.dataset.val } } }); return true; }
     if ((el = t('[data-as-mode]'))) { const as = S.hubSettings.autoSwitch || {}; await hubSet({ autoSwitch: { ...as, mode: el.dataset.asMode, order: as.order || [] } }); return true; }
+    if ((el = t('[data-br-move]'))) { await moveBrowser(el.dataset.brMove, Number(el.dataset.dir)); return true; }
     if ((el = t('[data-agent-browser]'))) { await hubSet({ agentBrowser: el.dataset.agentBrowser }); toast(el.dataset.agentBrowser === 'builtin' ? 'Agents now use the built-in browser. Keep AgentDock open while they work.' : 'Agents now use your Chrome.'); return true; }
     if (t('[data-br-agents]')) { closeMenu(); const v = S.hubSettings.agentBrowser === 'builtin' ? 'chrome' : 'builtin'; await hubSet({ agentBrowser: v }); toast(v === 'builtin' ? 'Agents now use this browser.' : 'Agents now use your Chrome.'); return true; }
     if ((el = t('[data-log-level]'))) { S.logLevel = el.dataset.logLevel; render(); return true; }
@@ -2695,7 +2845,7 @@
     else if (S.view === 'scripts') html = `<span class="bt">Scripts</span>`;
     else if (S.view === 'schedules') html = `<span class="bt">Schedules</span>`;
     else if (S.view === 'github') html = `<span class="bt">GitHub</span>`;
-    else if (S.view === 'usage') html = `<span class="bt">Usage</span>`;
+    else if (S.view === 'usage') html = `<span class="bt">Allowances</span>`;
     if (S.view === 'chat' && S.cur) html += `<button class="link-btn bar-more" data-chat-menu type="button" title="Chat options">${I.more}</button>`;
     put($('bar-title'), html);
   }
@@ -2756,9 +2906,14 @@
   async function loadSessions() {
     try { S.sessions = (await api('/api/sessions')).sessions || []; } catch {}
   }
+  // Recently opened chats stay in memory, so going back to one is instant; the fresh copy follows.
+  S.cache = new Map();
+  const remember = (x) => { if (!x) return; S.cache.delete(x.id); S.cache.set(x.id, x); if (S.cache.size > 24) S.cache.delete(S.cache.keys().next().value); };
+  async function prefetch(id) { if (!id || S.cache.has(id)) return; try { remember((await api('/api/session?id=' + encodeURIComponent(id))).session); } catch {} }
   async function loadCur() {
     if (!S.curId) { S.cur = null; return; }
-    try { S.cur = (await api('/api/session?id=' + encodeURIComponent(S.curId))).session; }
+    const want = S.curId;
+    try { const x = (await api('/api/session?id=' + encodeURIComponent(want))).session; remember(x); if (S.curId !== want) return; S.cur = x; }
     catch { S.cur = null; S.curId = null; store.set('cur', null); }
   }
   async function loadChanges() {
@@ -2767,8 +2922,9 @@
 
   function go(view, extra = {}) {
     closeMenu();
+    const prevView = S.view;
     S.view = view;
-    if ('curId' in extra) { S.curId = extra.curId; S.cur = null; store.set('cur', S.curId); }
+    if ('curId' in extra) { S.curId = extra.curId; S.cur = (extra.curId && S.cache.get(extra.curId)) || null; store.set('cur', S.curId); }
     if ('agentId' in extra) S.agentId = extra.agentId;
     if ('groupId' in extra) { if (extra.groupId !== S.groupId) S.group = null; S.groupId = extra.groupId; store.set('groupId', S.groupId); S.mediaPage = 0; }
     if ('curId' in extra) S.mediaPage = 0;
@@ -2776,7 +2932,8 @@
     const st = $('stage');
     const swap = () => { st.__mode = null; st.__h = null; render(); };
     // Cross-fade the old page into the new one, so there's never a blank frame between them.
-    if (document.startViewTransition && !document.documentElement.classList.contains('less-motion') && !document.hidden) document.startViewTransition(swap);
+    const chatToChat = prevView === 'chat' && view === 'chat';
+    if (!chatToChat && document.startViewTransition && !document.documentElement.classList.contains('less-motion') && !document.hidden) document.startViewTransition(swap);
     else swap();
     if (view === 'chat' && S.curId) loadCur().then(render);
     if (view === 'group') loadGroup().then(render);
@@ -2836,6 +2993,12 @@
     } catch (e) { toast(e.message, true); }
   }
 
+  let hoverT = 0;
+  document.addEventListener('pointerover', (e) => {
+    const row = e.target.closest?.('.side [data-open]');
+    clearTimeout(hoverT);
+    if (row) hoverT = setTimeout(() => prefetch(row.dataset.open), 90);
+  });
   // Right-click a chat: same menu as its ⋯ button, opened where the mouse is.
   document.addEventListener('contextmenu', (e) => {
     const row = e.target.closest('#chat-list .row, #side-live .row, #chat-list .fold-h');
@@ -2910,7 +3073,7 @@
       return render();
     }
     if ((el = t('#menu [data-gm]'))) { await groupMenuAction(el); return; }
-    if (t('#menu') && !t('[data-acct]')) return;
+    if (t('#menu') && !t('[data-acct], [data-acct-langs], [data-acct-back], [data-lang]')) return;
     if ((el = t('[data-menu="perm"]'))) {
       if (!$('menu').classList.contains('hidden') && $('menu').__anchor === el) return closeMenu();
       $('menu').classList.remove('hidden');
@@ -2936,10 +3099,12 @@
       openMenu(el, modelMenuHtml(), true);
       return;
     }
+    if (t('#acct-open') && !$('menu').classList.contains('hidden') && $('menu').classList.contains('acct-menu')) return closeMenu();
     closeMenu();
 
     if (t('#new-chat')) return go('chat', { curId: null });
     if (await groupClick(t)) return;
+    if ((el = t('[data-back]'))) return go(el.dataset.back);
     if (t('#add-agent') || t('[data-go-add]')) return go('add');
     if (t('#open-agents')) return go('agents');
     if (t('#open-settings')) return go(S.view === 'settings' ? 'chat' : 'settings');
@@ -3041,20 +3206,13 @@
     if (t('[data-chrome-off]')) { closeMenu(); await api('/api/chrome/disconnect', {}).catch(() => {}); await loadDash(); renderSide(); renderPanel(); return; }
     if (t('#acct-settings')) { closeMenu(); return go('settings'); }
     if ((el = t('#acct-open'))) {
-      if (!$('menu').classList.contains('hidden') && $('menu').__anchor === el) return closeMenu();
-      const linked = S.chrome?.connected;
-      $('menu').classList.remove('hidden');
-      openMenu(el, `<div class="am-who">AgentDock ${APP_VERSION}</div>
-        <button class="am-i" data-acct="usage" type="button">${I.gauge}<span>Usage</span></button>
-        <button class="am-i" data-acct="settings" type="button">${I.gear}<span>Settings</span><kbd>Ctrl ,</kbd></button>
-        <button class="am-i" data-acct="agents" type="button">${I.user}<span>Agents</span></button>
-        <button class="am-i" data-acct="plugins" type="button">${I.plug}<span>Plugins</span></button>
-        <div class="sep"></div>
-        <button class="am-i" data-acct="chrome" type="button">${I.globe}<span>${linked ? 'Chrome linked' : 'Link Chrome'}</span>${linked ? `<kbd>${S.tabs.length} tabs</kbd>` : ''}</button>
-        <button class="am-i" data-acct="export" type="button">${I.download}<span>Save all chats</span></button>`);
-      $('menu').classList.add('acct-menu');
+      if (!$('menu').classList.contains('hidden') && $('menu').classList.contains('acct-menu')) return closeMenu();
+      openAcctMenu();
       return;
     }
+    if ((el = t('[data-lang]'))) { setLang(el.dataset.lang); closeMenu(); render(); return; }
+    if (t('[data-acct-langs]')) { openAcctMenu(true); return; }
+    if (t('[data-acct-back]')) { openAcctMenu(false); return; }
     if ((el = t('[data-acct]'))) {
       const k = el.dataset.acct; closeMenu();
       if (k === 'settings') return go('settings');
@@ -3316,7 +3474,9 @@
     try { const r = await api('/api/settings'); S.hubSettings = r.settings || S.hubSettings; S.projects = r.projects || []; } catch {}
     if (S.hubSettings.ui?.prefs) { S.prefs = { ...S.prefs, ...S.hubSettings.ui.prefs }; store.set('prefs', S.prefs); }
     applyPrefs();
+    if (S.lang !== 'en') setLang(S.lang);
     await Promise.all([loadDash(), loadSessions(), loadGroups(), loadChanges()]);
+    setTimeout(() => { if (!S.extras) loadExtras(); }, 800);
     if (S.view === 'group' && S.groupId) await loadGroup();
     // A saved pick for an agent that's gone or not ready shouldn't stick.
     if (S.draft.account && !ready(profile(S.draft.account))) S.draft = { work: false, cwd: '' };
