@@ -501,7 +501,7 @@
         const tone = st.cls === 'busy' || st.cls === 'chrome' ? 'run' : st.cls === 'warn' ? 'amber' : st.cls === 'err' || st.cls === 'off' ? 'red' : 'green';
         const label = tone === 'run' ? 'Working' : word(st);
         const more = tone === 'run' && nRun > 1 ? `<span class="agr-k">${nRun} chats</span>` : '';
-        return `<button class="agr${S.view === 'agent' && S.agentId === p.id ? ' on' : ''}" data-agent="${esc(p.id)}" type="button" title="${esc(nameOf(p) + ' · ' + st.text + (nRun > 1 ? ` in ${nRun} chats` : ''))}" style="--c:${colorOf(p)}">${av(p, 'xs')}<span class="agr-n">${esc(nameOf(p))}</span>${more}<span class="agp ${tone}"><span>${esc(label)}</span></span></button>`;
+        return `<button class="agr${S.view === 'agent' && S.agentId === p.id ? ' on' : ''}" data-agent="${esc(p.id)}" type="button" title="${esc(nameOf(p) + ' · ' + st.text + (nRun > 1 ? ` in ${nRun} chats` : ''))}" style="--c:${colorOf(p)}">${av(p, 'xs')}<span class="agr-n">${esc(nameOf(p))}</span>${more}<span class="ags ${tone}">${esc(label)}</span></button>`;
       }).join('')}</div>` : ''}</div>` : '');
 
     const nReady = S.profiles.filter((p) => ready(p)).length;
@@ -609,12 +609,9 @@
   // Kapyari account: one sign-in (Google, Apple, Discord, Steam, X or email) so Pro and settings follow you to every PC and the phone app.
   function acctBlock() {
     const ka = S.account;
-    if (!ka) return '';
-    if (!ka.signedIn) return `<button class="am-i ka-in" data-ka-open type="button">${I.user}<span>Sign in to Kapyari</span><em class="am-val">Sync + Pro</em></button><div class="sep"></div>`;
-    return `<div class="ka-who"><b>${esc(ka.user?.name || 'Kapyari account')}</b><small>${ka.pro ? 'AgentDock Pro · settings sync on' : 'Free · settings stay on this PC'}</small></div>
-      ${ka.pro ? `<button class="am-i" data-ka-sync type="button">${I.retry}<span>Sync settings now</span>${ka.synced ? `<em class="am-val">${esc(ago(ka.synced))}</em>` : ''}</button>` : `<button class="am-i ka-pro" data-url="${esc(ka.getPro)}" type="button">${I.bolt}<span>Get AgentDock Pro</span></button>`}
-      <button class="am-i" data-url="${esc(ka.manage)}" type="button">${I.ext}<span>Manage account</span></button>
-      <button class="am-i" data-ka-out type="button">${I.x}<span>Sign out</span></button><div class="sep"></div>`;
+    if (!ka?.signedIn) return '';
+    return `<div class="sep"></div><button class="am-i" data-url="${esc(ka.manage)}" type="button">${I.ext}<span>Manage account</span></button>
+      <button class="am-i am-out" data-ka-out type="button">${I.x}<span>Sign out</span></button>`;
   }
   const KA_NAMES = { google: 'Google', apple: 'Apple', discord: 'Discord', steam: 'Steam', x: 'X', email: 'Email' };
   const KA_LOGO = { google: 'https://cdn.simpleicons.org/google/ffffff', apple: 'https://cdn.simpleicons.org/apple/ffffff', discord: 'https://cdn.simpleicons.org/discord/ffffff', steam: 'https://cdn.simpleicons.org/steam/ffffff', x: '/desktop/brand/x.svg' };
@@ -634,8 +631,28 @@
     openModal();
     m.onclick = (e) => { if (e.target === m) closeModal(); };
   }
+  // Signed out: the whole app is covered by the sign-in screen. Agents and chats belong to your account.
+  function renderLock() {
+    const ka = S.account;
+    const on = Boolean(ka && !ka.signedIn);
+    document.body.classList.toggle('locked', on);
+    let el = $('lock');
+    if (!on) { el?.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'lock'; el.className = 'lock'; document.body.appendChild(el); }
+    const btn = (p) => `<button class="ka-b${p.on ? '' : ' soon'}" ${p.on ? `data-ka-go="${p.id}"` : 'disabled'} type="button">${p.id === 'email' ? I.user : `<img src="${KA_LOGO[p.id]}" alt="" />`}<span>${p.id === 'email' ? 'Email and password' : 'Continue with ' + KA_NAMES[p.id]}</span>${p.on ? '' : '<em>Soon</em>'}</button>`;
+    put(el, `<div class="lock-in">
+      <img class="lock-logo" src="/desktop/icon.png?v=35" alt="" />
+      <h1>Sign in to AgentDock</h1>
+      <p>Your agents and chats belong to your Kapyari account. Sign in to use them.</p>
+      ${ka.pending ? `<div class="ka-wait"><span class="ad-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Finish signing in with ${esc(KA_NAMES[ka.pending.provider] || '')} in your browser. This updates by itself.</span><button class="btn sm ghost" data-ka-cancel type="button">Cancel</button></div>`
+        : `<div class="ka-list">${(ka.providers || []).map(btn).join('')}</div>${ka.error ? `<p class="ka-err">${esc(ka.error)}</p>` : ''}`}
+      <p class="lock-fine">Sign-in opens in your browser. AgentDock never sees your password.</p>
+    </div>`);
+  }
+  let syncSig = '';
+  setInterval(() => { if (!S.account?.pro) return; const ui = UI(); const sig = JSON.stringify([S.prefs, ui.pins, ui.folders, ui.inFolder]); if (syncSig && sig !== syncSig) pushSettings(true); syncSig = sig; }, 5 * 60_000);
   async function loadAccount(fresh) {
-    try { const r = await api('/api/account' + (fresh ? '?fresh=1' : '')); const was = S.account; S.account = r.account; if (was?.pending && r.account.signedIn) { closeModal(); toast('Signed in as ' + (r.account.user?.name || 'your Kapyari account') + '.'); if (r.account.pro) pullSettings(); } else if (was?.pending && !r.account.pending && $('modal').querySelector('.ka-card')) kaModal(); } catch {}
+    try { const r = await api('/api/account' + (fresh ? '?fresh=1' : '')); const was = S.account; S.account = r.account; if (was && Boolean(was.signedIn) !== Boolean(r.account.signedIn)) { location.reload(); return; } if (!r.account.signedIn) renderLock(); if (was?.pending && r.account.signedIn) { closeModal(); toast('Signed in as ' + (r.account.user?.name || 'your Kapyari account') + '.'); if (r.account.pro) pullSettings(); } else if (was?.pending && !r.account.pending && $('modal').querySelector('.ka-card')) kaModal(); } catch {}
   }
   // Settings sync (Pro): your preferences, pins and folders. Chats stay on each PC.
   async function pullSettings() {
@@ -651,21 +668,18 @@
   document.addEventListener('change', (e) => { const el = e.target.closest?.('[data-coord-set]'); if (!el) return; const k = el.dataset.coordSet; const part = { [k]: el.value }; if (k === 'account') part.model = ''; if (k === 'memAccount') part.memModel = ''; saveCoord(part); });
   function openAcctMenu(langs = false) {
     const box = $('acct');
-    const linked = S.chrome?.connected;
     const L = (window.AD_I18N?.langs || [['en', 'English']]);
     const curName = (L.find((l) => l[0] === S.lang) || L[0])[1];
     const html = langs
       ? `<button class="am-i am-back" data-acct-back type="button">${I.left}<span>Language</span></button><div class="sep"></div><div class="am-langs">${L.map(([k, n]) => `<button class="am-i${k === S.lang ? ' on' : ''}" data-lang="${k}" type="button"><span>${esc(n)}</span>${k === S.lang ? I.tick : ''}</button>`).join('')}</div>`
-      : `${acctBlock()}<button class="am-i" data-acct="usage" type="button">${I.gauge}<span>Allowances</span></button>
+      : `<button class="am-i" data-acct="usage" type="button">${I.gauge}<span>Allowances</span></button>
         <button class="am-i" data-acct="settings" type="button">${I.gear}<span>Settings</span><kbd>Ctrl ,</kbd></button>
         <button class="am-i" data-acct-langs type="button">${I.lang}<span>Language</span><em class="am-val">${esc(curName)}</em>${I.right}</button>
         <div class="sep"></div>
         <button class="am-i" data-acct="agents" type="button">${I.user}<span>Agents</span></button>
         <button class="am-i" data-acct="plugins" type="button">${I.plug}<span>Plugins</span></button>
-        <button class="am-i" data-acct="chrome" type="button">${I.globe}<span>${linked ? 'Chrome linked' : 'Link Chrome'}</span>${linked ? `<em class="am-val">${S.tabs.length} tabs</em>` : ''}</button>
-        <button class="am-i" data-acct="export" type="button">${I.download}<span>Save all chats</span></button>
         <button class="am-i" data-acct="tour" type="button">${I.info}<span>Show the tour</span></button>
-        <div class="am-ver">AgentDock ${APP_VERSION}</div>`;
+        ${acctBlock()}`;
     const m = $('menu');
     m.classList.remove('hidden');
     openMenu(box, html, false, 'acct-menu');
@@ -679,6 +693,7 @@
     const m = $('menu');
     clearTimeout(menuT);
     if (m.classList.contains('hidden')) return;
+    $('brs')?.setAttribute('aria-expanded', 'false');
     const end = () => { m.classList.add('hidden'); m.classList.remove('acct-menu', 'closing'); m.innerHTML = ''; syncBrowser(); };
     if (document.documentElement.classList.contains('less-motion')) return end();
     m.classList.remove('pop'); m.classList.add('closing');
@@ -1105,35 +1120,63 @@
     const g = S.gSetup || (S.gSetup = newSetup());
     const editing = Boolean(S.gEdit);
     const people = S.profiles.filter((p) => p.signedIn || p.extra || p.provider === 'gemini');
+    const on = people.filter((p) => ready(p)), off = people.filter((p) => !ready(p));
+    const full = g.agents.length >= 8;
     const row = (p) => {
       const a = g.agents.find((x) => x.id === p.id);
       const ok = ready(p);
-      return `<div class="gs-row${a ? ' on' : ''}${ok ? '' : ' dis'}" style="--c:${colorOf(p)}">
-        <button class="gs-pick" data-gs-toggle="${esc(p.id)}" type="button" ${ok ? '' : 'disabled'}><span class="cbx${a ? ' on' : ''}"></span>${av(p, 'sm')}<span class="gs-n"><b>${esc(nameOf(p))}</b><small>${ok ? esc(kindOf(p)) : esc(stateOf(p).text)}</small></span></button>
-        ${a ? `<button class="gs-sel" data-gmenu="setup|${esc(p.id)}" type="button"><span>${esc(agentLine(a))}</span>${I.down}</button>
-          ${g.work ? `<button class="gs-lead${g.lead === p.id ? ' on' : ''}" data-gs-lead="${esc(p.id)}" type="button">${g.lead === p.id ? 'Lead' : 'Make lead'}</button>` : ''}` : ''}
+      const d = a || agentDefaults(p.id, g.mem?.[p.id] || {});
+      const models = modelsFor(p.provider), effs = effortsFor(p.provider, d.model);
+      const mLabel = modelLabel(p.provider, d.model) || (models.length ? 'Model' : 'One model');
+      const eLabel = effortLabel(p.provider, d.effort) || 'Default';
+      const lead = g.work && a && g.lead === p.id;
+      return `<div class="gn-row${a ? ' on' : ''}${ok ? '' : ' dis'}" style="--c:${colorOf(p)}">
+        <button class="gn-who" data-gs-toggle="${esc(p.id)}" type="button" ${ok && (a || !full) ? '' : 'disabled'} aria-pressed="${a ? 'true' : 'false'}">${av(p, 'sm')}<span class="gn-n"><b>${esc(nameOf(p))}${lead ? '<em class="gn-lead">Lead</em>' : ''}</b><small>${ok ? esc([PROV[p.provider] || kindOf(p), p.email].filter(Boolean).join(' · ')) : esc(stateOf(p).text)}</small></span></button>
+        ${ok ? `<button class="gn-dd" data-gmenu="setupm|${esc(p.id)}" type="button" ${models.length ? '' : 'disabled'} title="Model"><span>${esc(mLabel)}</span>${models.length ? I.down : ''}</button>
+        <button class="gn-dd" data-gmenu="setupe|${esc(p.id)}" type="button" ${effs.length ? '' : 'disabled'} title="Reasoning"><span>${esc(effs.length ? eLabel : 'No reasoning')}</span>${effs.length ? I.down : ''}</button>
+        <button class="gn-tg${a ? ' on' : ''}" data-gs-toggle="${esc(p.id)}" type="button" role="switch" aria-checked="${a ? 'true' : 'false'}" aria-label="${a ? 'Remove' : 'Add'} ${esc(nameOf(p))}" ${a || !full ? '' : 'disabled'}><i></i></button>` : `<button class="link-btn" data-agent="${esc(p.id)}" type="button">Fix</button>`}
       </div>`;
     };
-    const opt = (attr, val, on, title, sub, extra = '') => `<div class="gs-opt${on ? ' on' : ''}" ${attr}="${val}" role="button" tabindex="0"><span class="radio"></span><span class="gs-ot"><b>${title}</b><small>${sub}</small></span>${extra}</div>`;
+    const seg = (attr, cur, opts) => `<div class="gn-seg" role="radiogroup" style="--n:${opts.length};--i:${Math.max(0, opts.findIndex((o) => o[0] === cur))}"><span class="gn-seg-ind" aria-hidden="true"></span>${opts.map(([v, label]) => `<button class="${v === cur ? 'on' : ''}" ${attr}="${v}" type="button" role="radio" aria-checked="${v === cur}">${label}</button>`).join('')}</div>`;
     const pj = projectById(g.project);
-    put(stage, `${gtabsHtml(null)}<div class="page solid has-gtabs"><div class="gsetup">
-      <div class="gs-head"><h1>${editing ? 'Group settings' : 'New group chat'}</h1><p>Several agents in one chat. They read each other's replies and work it out together.</p></div>
-      <section class="gs-sec"><div class="gs-sh"><h4>1. Who joins</h4><span>${g.agents.length} picked · up to 8</span></div>
-        <div class="gs-people">${people.map(row).join('')}</div></section>
-      <section class="gs-sec"><div class="gs-sh"><h4>2. How they talk</h4></div>
-        <div class="gs-opts">
-          ${opt('data-gs-mode', 'turns', g.mode === 'turns', 'Take turns', 'Each agent answers in order, a set number of times. Predictable and quick.',
-            g.mode === 'turns' ? `<span class="gs-rep">${[1, 2, 3, 5].map((n) => `<button class="${g.replies === n ? 'on' : ''}" data-gs-rep="${n}" type="button">${n}×</button>`).join('')}</span>` : '')}
-          ${opt('data-gs-mode', 'free', g.mode === 'free', 'Free flow', 'Everyone thinks at once and speaks when they have something. When one speaks, the others stop and rethink, so nobody talks over anyone or goes round in circles.')}
-        </div></section>
-      <section class="gs-sec"><div class="gs-sh"><h4>3. Who can make changes</h4></div>
-        <div class="gs-opts">
-          ${opt('data-gs-work', '0', !g.work, 'Nobody, just talk', 'They discuss and plan. Nobody edits files, runs commands or uses Chrome.')}
-          ${opt('data-gs-work', '1', g.work, 'One lead agent', 'The lead edits files, uses Chrome and pushes. The others advise. Pick the lead in the list above.')}
-        </div></section>
-      <section class="gs-sec"><div class="gs-sh"><h4>4. Project</h4><span>Optional</span></div>
-        <button class="gs-sel wide" data-gmenu="proj|" type="button">${I.box}<span>${esc(pj ? pj.name : 'No project')}</span>${I.down}</button></section>
-      <div class="gs-foot"><button class="btn ghost" data-gs-cancel type="button">Cancel</button><button class="btn" data-gs-start type="button" ${g.agents.length ? '' : 'disabled'}>${editing ? 'Save' : `Start group chat${g.agents.length ? ` with ${g.agents.length}` : ''}`}</button></div>
+    const leadP = profile(g.lead);
+    const n = g.agents.length;
+    const howTxt = g.mode === 'free'
+      ? 'Everyone thinks at the same time. Whoever has something useful speaks first, the others read it and rethink. Ends when nobody has more to add.'
+      : `They answer one after another, in the order above${g.replies > 1 ? `, ${g.replies} rounds` : ''}. Simple and easy to follow.`;
+    const workTxt = g.work
+      ? `${leadP && g.agents.some((a) => a.id === g.lead) ? esc(nameOf(leadP)) : 'The lead'} can edit files, run commands and use Chrome. Everyone else gives advice only.`
+      : 'Nobody edits files, runs commands or uses Chrome. They only talk it through.';
+    put(stage, `${gtabsHtml(null)}<div class="page has-gtabs gn-page"><div class="gn">
+      <header class="gn-head"><h1>${editing ? 'Group settings' : 'New group chat'}</h1><p>Pick the agents, set each one's model, then choose how they work together.</p></header>
+      <div class="gn-grid">
+        <section class="gn-agents">
+          <div class="gn-sh"><h2>Who's in the group</h2><span>${n ? `${n} of up to 8` : 'Switch some on'}</span></div>
+          <div class="gn-list">${on.map(row).join('') || '<p class="gn-empty">No agents are ready. Add or sign in to one on the Agents page.</p>'}</div>
+          ${off.length ? `<details class="gn-off"><summary>${off.length} not ready</summary><div class="gn-list">${off.map(row).join('')}</div></details>` : ''}
+        </section>
+        <aside class="gn-side">
+          <div class="gn-q"><h3>How should they talk?</h3>
+            ${seg('data-gs-mode', g.mode, [['turns', 'Take turns'], ['free', 'Free flow']])}
+            <p>${howTxt}</p>
+            ${g.mode === 'turns' ? `<div class="gn-inline"><span>Rounds</span><span class="gs-rep">${[1, 2, 3, 5].map((k) => `<button class="${g.replies === k ? 'on' : ''}" data-gs-rep="${k}" type="button">${k}</button>`).join('')}</span></div>` : ''}
+          </div>
+          <div class="gn-q"><h3>Can they change things?</h3>
+            ${seg('data-gs-work', g.work ? '1' : '0', [['0', 'Just talk'], ['1', 'One agent can']])}
+            <p>${workTxt}</p>
+            ${g.work ? `<div class="gn-inline"><span>Who</span><button class="gn-dd wide" data-gmenu="lead|" type="button" ${n ? '' : 'disabled'}>${leadP && n ? av(leadP, 'xs') : ''}<span>${n ? esc(nameOf(leadP) || 'Pick an agent') : 'Switch an agent on first'}</span>${I.down}</button></div>` : ''}
+          </div>
+          <div class="gn-q"><h3>Which project?</h3>
+            <button class="gn-dd wide" data-gmenu="proj|" type="button">${pj ? `<span class="sm-dot" style="--c:${projColor(pj)}"></span>` : I.box}<span>${esc(pj ? pj.name : 'No project')}</span>${I.down}</button>
+            <p>${pj ? 'They work in its folders and share its team memory.' : 'Optional. A project gives them its folders and team memory.'}</p>
+          </div>
+          <div class="gn-go">
+            <div class="gn-sum">${n ? facePile(g.agents.map((a) => a.id), 6) : ''}<span>${n ? `${n} agent${n === 1 ? '' : 's'} · ${g.mode === 'free' ? 'free flow' : g.replies === 1 ? 'one round' : g.replies + ' rounds'} · ${g.work ? 'one can make changes' : 'just talk'}` : 'No agents picked yet'}</span></div>
+            <button class="btn gn-start" data-gs-start type="button" ${n ? '' : 'disabled'}>${editing ? 'Save changes' : 'Start group chat'}</button>
+            <button class="link-btn gn-cancel" data-gs-cancel type="button">Cancel</button>
+          </div>
+        </aside>
+      </div>
     </div></div>`);
   }
 
@@ -1225,6 +1268,18 @@
       return `<div class="mh">Project</div><button class="mi${!cur ? ' on' : ''}" data-gm="proj" data-ctx="setup" data-v="" type="button"><span class="ml"><b>No project</b></span>${I.tick}</button>` +
         S.projects.map((p) => `<button class="mi${cur === p.id ? ' on' : ''}" data-gm="proj" data-ctx="setup" data-v="${esc(p.id)}" type="button"><span class="ml"><b>${esc(p.name)}</b></span>${I.tick}</button>`).join('');
     }
+    if (ctx === 'lead') {
+      const picked = S.gSetup?.agents || [];
+      return '<div class="mh">Who can make changes</div>' + (picked.map((a) => { const p = profile(a.id); return `<button class="mi${S.gSetup.lead === a.id ? ' on' : ''}" data-gm="lead" data-ctx="setup" data-id="${esc(a.id)}" data-v="1" type="button">${av(p, 'xs')}<span class="ml"><b>${esc(nameOf(p))}</b></span>${I.tick}</button>`; }).join('') || '<p class="mnote">Switch an agent on first.</p>');
+    }
+    if (ctx === 'setupm' || ctx === 'setupe') {
+      const p = profile(id);
+      if (!p) return '<p class="mnote">This agent left.</p>';
+      const a = S.gSetup.agents.find((x) => x.id === id) || agentDefaults(id, S.gSetup.mem?.[id] || {});
+      const attr = (kind) => `data-gm="${kind}" data-ctx="setup" data-id="${esc(id)}" data-v`;
+      if (ctx === 'setupm') return `<div class="mh">${esc(nameOf(p))} model</div>` + modelsFor(p.provider).map((m) => `<button class="mm${m.id === a.model ? ' on' : ''}" ${attr('model')}="${esc(m.id)}" type="button"><span class="ml"><b>${esc(m.label)}</b>${m.note ? `<small>${esc(m.note)}</small>` : ''}</span>${I.tick}</button>`).join('');
+      return '<div class="mh">Reasoning</div>' + effortsFor(p.provider, a.model).map((e) => `<button class="mi${e.id === a.effort ? ' on' : ''}" ${attr('effort')}="${esc(e.id)}" type="button"><span class="ml"><b>${esc(e.label)}</b></span>${I.tick}</button>`).join('');
+    }
     const list = ctx === 'setup' ? S.gSetup.agents : S.group?.agents || [];
     const a = list.find((x) => x.id === id);
     const p = profile(id);
@@ -1249,13 +1304,14 @@
     if (!target) return;
     let agents = target.agents.map((a) => ({ ...a }));
     let lead = target.lead;
-    const a = agents.find((x) => x.id === id);
+    let a = agents.find((x) => x.id === id);
+    if (!a && ctx === 'setup' && (gm === 'model' || gm === 'effort') && agents.length < 8) { a = agentDefaults(id, target.mem?.[id] || {}); agents.push(a); if (!lead) lead = id; }
     const p = profile(id);
     if (gm === 'model' && a) { a.model = v; a.effort = fitEffort(p?.provider, v, a.effort); }
     if (gm === 'effort' && a) a.effort = v;
     if (gm === 'lead') lead = id;
     if (gm === 'remove') agents = agents.filter((x) => x.id !== id);
-    const keepOpen = gm === 'effort' || gm === 'model';
+    const keepOpen = ctx !== 'setup' && (gm === 'effort' || gm === 'model');
     if (ctx === 'setup') { S.gSetup.agents = agents; S.gSetup.lead = lead; render(); }
     else {
       try { S.group = (await api('/api/groups/update', { id: S.group.id, agents, lead })).group; } catch (e) { toast(e.message, true); }
@@ -1290,8 +1346,10 @@
     if ((el = t('[data-open-group]')) && !t('[data-gdel]')) { go('group', { groupId: el.dataset.openGroup }); return true; }
     if ((el = t('[data-gs-toggle]'))) {
       const id = el.dataset.gsToggle; const g = S.gSetup;
-      if (g.agents.some((a) => a.id === id)) g.agents = g.agents.filter((a) => a.id !== id);
-      else if (g.agents.length < 8) g.agents.push(agentDefaults(id));
+      g.mem = g.mem || {};
+      const had = g.agents.find((a) => a.id === id);
+      if (had) { g.mem[id] = had; g.agents = g.agents.filter((a) => a.id !== id); }
+      else if (g.agents.length < 8) g.agents.push(agentDefaults(id, g.mem[id] || {}));
       if (!g.agents.some((a) => a.id === g.lead)) g.lead = g.agents[0]?.id || '';
       render(); return true;
     }
@@ -1397,52 +1455,107 @@
       <p class="agx-fine">Drag a row to change the order agents are picked in.</p>
     </div></div>`);
   }
+  // When a limit or allowance comes back, in plain words ("21:59", "Fri 21:59").
+  const backAt = (iso) => {
+    const r = iso ? new Date(iso) : null;
+    if (!r || isNaN(r) || r < Date.now()) return '';
+    const t = r.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return r.toDateString() === new Date().toDateString() ? t : r.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' + t;
+  };
+  // Why an agent shows no allowance.
+  function noUsageText(p) {
+    if (p.extra) return p.kind === 'api' ? 'Paid per use with your key, so there is no allowance to show.' : p.kind === 'local' ? 'Runs on this PC, so there is no allowance.' : 'This agent does not share its allowance.';
+    if (p.provider === 'grok') return 'Grok does not share its allowance with other apps.';
+    if (p.provider === 'gemini') return 'Antigravity does not share its allowance with other apps.';
+    if (!ready(p)) return 'Sign in to see what is left.';
+    return 'Shows after its next reply.';
+  }
+  // Plain-text status for the agent page: what is going on and what to do.
+  function agentLineState(p) {
+    const s = agentStatus(p);
+    const u = p.usage || {};
+    if (s.key === 'working') return { tone: 'run', text: s.text };
+    if (u.weekly?.percent >= 100) return { tone: 'amber', text: `Weekly limit reached${backAt(u.weekly.resets_at) ? ' · back ' + backAt(u.weekly.resets_at) : ''}` };
+    if (u.five_hour?.percent >= 100) return { tone: 'amber', text: `5-hour limit reached${backAt(u.five_hour.resets_at) ? ' · back ' + backAt(u.five_hour.resets_at) : ''}` };
+    if (s.key === 'connected') return { tone: 'green', text: 'Connected' };
+    if (p.auth_flow?.status === 'waiting') return { tone: 'amber', text: 'Signing in' };
+    if (p.tokenExpired) return { tone: 'red', text: 'Signed out · sign in to use it again' };
+    return { tone: s.key === 'attention' ? 'amber' : 'dim', text: s.text };
+  }
+  S.code = { id: null, phase: '', err: '', val: '' };
+  function codeBlock(p, af) {
+    const c = S.code.id === p.id ? S.code : { phase: '', err: '', val: '' };
+    const label = c.phase === 'sending' ? '<span class="cb-spin" aria-hidden="true"></span><span>Connecting</span>' : c.phase === 'done' ? `${I.tick}<span>Connected</span>` : c.phase === 'error' ? '<span>Try again</span>' : '<span>Connect</span>';
+    const waiting = !af?.needsCode && c.phase !== 'done' && c.phase !== 'sending';
+    return `<div class="agd-sign">
+      <div class="agd-sign-t"><b>${waiting ? 'Finish signing in on the page that opened' : 'Paste the code from the sign-in page'}</b><small>${waiting ? 'This updates by itself when you are done.' : 'Copy the code shown after you sign in, then press Connect.'}</small></div>
+      ${waiting ? (af?.url ? `<button class="btn ghost sm" data-url="${esc(af.url)}" type="button">Open the page again</button>` : '') : `<div class="agd-code${c.phase ? ' ' + c.phase : ''}">
+        <input id="a-code" value="${esc(c.val)}" placeholder="Paste code" autocomplete="off" spellcheck="false" ${c.phase === 'sending' || c.phase === 'done' ? 'disabled' : ''} />
+        <button class="cbtn ${c.phase || 'idle'}" data-code="${esc(p.id)}" type="button" ${c.phase === 'sending' || c.phase === 'done' ? 'disabled' : ''}>${label}</button>
+      </div>${c.err ? `<p class="agd-err">${esc(c.err)}</p>` : ''}${af?.url && c.phase !== 'done' ? `<button class="link-btn agd-reopen" data-url="${esc(af.url)}" type="button">Open the sign-in page again</button>` : ''}`}
+    </div>`;
+  }
   function renderAgent() {
     const p = profile(S.agentId);
     const stage = $('stage');
     stage.__mode = 'agent';
-    if (!p) { put(stage, `<div class="page"><div class="col"><p class="muted">This agent was removed.</p></div></div>`); return; }
-    const s = agentStatus(p);
+    if (!p) { put(stage, `<div class="page solid"><div class="agd"><button class="agd-back" data-back="agents" type="button">${I.left}Agents</button><p class="muted">This agent was removed.</p></div></div>`); return; }
     const af = p.auth_flow?.status === 'waiting' ? p.auth_flow : null;
-    const chats = S.sessions.filter((x) => x.account === p.id || (x.busy && x.account === p.id));
+    const showSign = af || (S.code.id === p.id && S.code.phase);
+    const st = agentLineState(p);
+    const chats = S.sessions.filter((x) => x.account === p.id);
     const groups = S.groups.filter((g) => g.agents.some((a) => a.id === p.id));
     const items = [
       ...chats.map((x) => ({ kind: 'chat', id: x.id, title: x.title || 'New chat', when: x.updated, busy: x.busy, label: x.busy ? (x.steps?.length ? 'Working' : 'Thinking') : '', sub: [projectById(x.project)?.name, `${x.count || 0} messages`, x.archived ? 'Archived' : ''].filter(Boolean).join(' · ') })),
-      ...groups.map((g) => { const gs = g.run?.running ? g.run.status?.[p.id] : null; const live = gs && (gs.state === 'thinking' || gs.state === 'working'); return { kind: 'group', id: g.id, title: g.title, when: g.updated, busy: live, label: live ? (gs.state === 'working' ? 'Working' : 'Thinking') : '', sub: `Group · ${g.agents.length} agents` }; }),
+      ...groups.map((g) => { const gs = g.run?.running ? g.run.status?.[p.id] : null; const live = gs && (gs.state === 'thinking' || gs.state === 'working'); return { kind: 'group', id: g.id, title: g.title || 'Group chat', when: g.updated, busy: live, label: live ? (gs.state === 'working' ? 'Working' : 'Thinking') : '', sub: `Group chat · ${g.agents.length} agents` }; }),
     ].sort((a, b) => (b.busy - a.busy) || String(b.when).localeCompare(String(a.when)));
-    const shown = items.slice(0, S.agentChatsLimit || 12);
-    const chatRow = (it) => `<button class="agc-row" ${it.kind === 'group' ? `data-open-group="${esc(it.id)}"` : `data-open="${esc(it.id)}"`} type="button">
-        <span class="agc-ic">${it.kind === 'group' ? I.users : I.file}</span>
-        <span class="agc-t"><b>${esc(it.title)}</b><small>${esc(it.sub)}</small></span>
-        <span class="agc-st">${it.busy ? `<span class="stb working"><span class="tspin"></span>${esc(it.label)}</span>` : `<span class="agc-when">${esc(fmtWhen(it.when))}</span>`}</span>
+    const shown = items.slice(0, S.agentChatsLimit || 8);
+    const chatRow = (it) => `<button class="agd-chat" ${it.kind === 'group' ? `data-open-group="${esc(it.id)}"` : `data-open="${esc(it.id)}"`} type="button">
+        <span class="agd-chat-ic">${it.kind === 'group' ? I.users : I.file}</span>
+        <span class="agd-chat-t"><b>${esc(it.title)}</b><small>${esc(it.sub)}</small></span>
+        ${it.busy ? `<span class="ags run">${esc(it.label)}</span>` : `<span class="agd-when">${esc(fmtWhen(it.when))}</span>`}
       </button>`;
-    const signBtn = p.extra
-      ? `<button class="btn ghost" ${p.needs_key ? `data-url="${esc(p.key_url)}"` : `data-xsetup="${esc(p.id)}"`} type="button">${p.needs_key ? 'Get a key' : p.kind === 'cli' ? (p.installed ? 'Set up' : 'Install') : p.kind === 'web' ? `Open ${esc(p.site)}` : p.kind === 'local' ? 'Get the app' : 'Get a key'}</button>`
-      : p.provider !== 'gemini' ? `<button class="btn ghost" data-signin="${esc(p.id)}" type="button">${p.signedIn && !p.tokenExpired ? 'Sign in again' : 'Sign in'}</button>` : '';
+    // One clear main action: chat when connected, otherwise whatever gets it connected.
+    const setupBtn = p.extra ? `<button class="btn" ${p.needs_key ? `data-url="${esc(p.key_url)}"` : `data-xsetup="${esc(p.id)}"`} type="button">${p.needs_key ? 'Get a key' : p.kind === 'cli' ? (p.installed ? 'Set up' : 'Install') : p.kind === 'web' ? `Open ${esc(p.site)}` : p.kind === 'local' ? 'Get the app' : 'Get a key'}</button>` : '';
+    const main = ready(p) ? `<button class="btn" data-chat-with="${esc(p.id)}" type="button">${I.plus}New chat</button>`
+      : af ? '' : p.extra ? setupBtn : p.provider === 'gemini' ? '' : `<button class="btn" data-signin="${esc(p.id)}" type="button">Sign in</button>`;
+    const useRow = (label, w) => {
+      const v = w?.percent;
+      if (v == null) return '';
+      const back = backAt(w.resets_at);
+      const full = v >= 100;
+      return `<div class="agd-use"><span class="agd-use-l">${label}</span><span class="agd-bar"><i style="width:${Math.min(100, Math.max(0, Math.round(v)))}%;background:${full ? 'var(--amber)' : colorOf(p)}"></i></span><span class="agd-use-v${full ? ' amber' : ''}">${Math.round(v)}% used${back ? ` · resets ${esc(back)}` : ''}</span></div>`;
+    };
+    const uses = useRow('5-hour', p.usage?.five_hour) + useRow('Weekly', p.usage?.weekly);
     const extraNote = p.extra ? (p.kind === 'web' ? `Talks to ${p.site} in your Chrome. Be signed in there.` : p.kind === 'local' ? (p.signedIn ? 'Running on this PC.' : 'Start the app on this PC and load a model. AgentDock finds it by itself.') : p.kind === 'cli' ? (!p.installed ? 'Installing…' : p.needs_key ? (p.has_key ? 'Your key is saved on this PC.' : 'Paste a key below to start.') : '') : '') : '';
-    put(stage, `<div class="page solid"><div class="agp">
-      <button class="pg-back" data-back="agents" type="button">${I.left}Agents</button>
-      <header class="agp-head">
+    const planName = p.plan && !/_/.test(p.plan) ? p.plan[0].toUpperCase() + p.plan.slice(1) : '';
+    const sub = [PROV[p.provider] || p.label || p.provider, p.email, planName].filter(Boolean);
+    const details = [['Type', kindOf(p)], ['Account', p.id], p.email ? ['Email', p.email] : null, planName ? ['Plan', planName] : null, p.price ? ['Price', p.price] : null].filter(Boolean);
+    put(stage, `<div class="page solid"><div class="agd">
+      <button class="agd-back" data-back="agents" type="button">${I.left}Agents</button>
+      <header class="agd-head">
         ${av(p, 'lg')}
-        <div class="agp-id"><h1>${esc(nameOf(p))}</h1><div class="agp-sub"><span>${esc(PROV[p.provider] || p.label || p.provider)}</span>${p.email ? `<span>${esc(p.email)}</span>` : ''}${p.plan && !/_/.test(p.plan) ? `<span>${esc(p.plan)}</span>` : ''}${statusBadge(s)}</div></div>
-        <div class="agp-act">${signBtn}${ready(p) ? `<button class="btn" data-chat-with="${esc(p.id)}" type="button">${I.plus}New chat</button>` : ''}</div>
+        <div class="agd-id"><h1>${esc(nameOf(p))}</h1><p class="agd-sub">${sub.map((x) => `<span>${esc(x)}</span>`).join('')}</p></div>
+        <div class="agd-act">${main}</div>
       </header>
-      ${af ? `<div class="agp-alert"><span class="grow">A sign-in page opened. Finish signing in there.</span>${af.url ? `<button class="btn sm ghost" data-url="${esc(af.url)}" type="button">Open page</button>` : ''}${af.needsCode ? `<div class="field"><input id="a-code" placeholder="Paste the code from the sign-in page" /><button class="btn sm" data-code="${esc(p.id)}" type="button">Send</button></div>` : ''}</div>` : ''}
-      <div class="agp-grid">
-        <section class="agp-main">
-          <div class="agp-sh"><h3>Chats</h3><span>${items.length}</span></div>
-          <div class="agc">${shown.map(chatRow).join('') || `<div class="agc-empty">No chats with ${esc(nameOf(p))} yet.</div>`}</div>
-          ${items.length > shown.length ? `<button class="more-line" data-agent-more type="button">Show more (${items.length - shown.length})</button>` : ''}
-        </section>
-        <aside class="agp-side">
-          ${p.usage?.five_hour || p.usage?.weekly ? `<div class="agp-blk"><h4>Usage</h4>${meter('5-hour', p.usage.five_hour, colorOf(p))}${meter('Weekly', p.usage.weekly, colorOf(p))}</div>` : ''}
-          <div class="agp-blk"><h4>Name</h4><div class="field"><input id="a-name" value="${esc(p.nickname || '')}" placeholder="${esc(nameOf(p))}" maxlength="24" /><button class="btn sm ghost" data-save-name="${esc(p.id)}" type="button">Save</button></div></div>
-          <div class="agp-blk"><h4>Colour</h4><div class="swatches">${Object.entries(COLORS).map(([k, c]) => `<button class="sw${p.chrome_color === k ? ' on' : ''}" style="--c:${c}" data-color="${k}" data-for="${esc(p.id)}" title="${k}" type="button"></button>`).join('')}</div><p class="agp-fine">Chrome tabs this agent uses glow in this colour.</p></div>
-          ${p.extra && (p.kind === 'api' || p.needs_key) ? `<div class="agp-blk"><h4>${p.kind === 'api' ? 'API' : 'Key'}</h4><div class="pform flat"><label>Model<input id="xa-model" value="${esc(p.model_default || '')}" /></label><label>New key (leave empty to keep)<input id="xa-key" type="password" autocomplete="off" /></label><div class="btns"><button class="btn ghost sm" data-xupdate="${esc(p.id)}" type="button">Save</button></div></div></div>` : ''}
-          <div class="agp-blk"><h4>Details</h4><div class="kv"><span>Type</span><span>${esc(kindOf(p))}</span><span>Account</span><span>${esc(p.id)}</span>${p.price ? `<span>Price</span><span>${esc(p.price)}</span>` : ''}</div>${extraNote ? `<p class="agp-fine">${esc(extraNote)}</p>` : ''}</div>
-          ${p.is_default || p.provider === 'gemini' ? '' : `<button class="agp-remove" data-remove="${esc(p.id)}" type="button">Remove ${esc(nameOf(p))}</button>`}
-        </aside>
-      </div>
+      <p class="agd-state"><span class="ags ${st.tone}">${esc(st.text)}</span></p>
+      ${showSign ? codeBlock(p, af) : ''}
+      <section class="agd-sec"><h2>Allowance</h2>${uses || `<p class="agd-none">${esc(noUsageText(p))}</p>`}</section>
+      <section class="agd-sec"><h2>Chats<span>${items.length}</span></h2>
+        ${shown.length ? `<div class="agd-chats">${shown.map(chatRow).join('')}</div>` : `<p class="agd-none">No chats with ${esc(nameOf(p))} yet.</p>`}
+        ${items.length > shown.length ? `<button class="link-btn agd-more" data-agent-more type="button">Show ${Math.min(20, items.length - shown.length)} more</button>` : ''}
+      </section>
+      <section class="agd-sec"><h2>Settings</h2>
+        <div class="agd-row"><label class="agd-l" for="a-name">Name</label><div class="agd-field"><input id="a-name" value="${esc(p.nickname || '')}" placeholder="${esc(nameOf(p))}" maxlength="24" /><button class="btn ghost sm" data-save-name="${esc(p.id)}" type="button">Save</button></div></div>
+        <div class="agd-row"><span class="agd-l">Colour</span><div><div class="swatches">${Object.entries(COLORS).map(([k, c]) => `<button class="sw${p.chrome_color === k ? ' on' : ''}" style="--c:${c}" data-color="${k}" data-for="${esc(p.id)}" title="${k[0].toUpperCase() + k.slice(1)}" type="button"></button>`).join('')}</div><p class="agd-fine">Its Chrome tabs are marked in this colour.</p></div></div>
+        ${p.extra && (p.kind === 'api' || p.needs_key) ? `<div class="agd-row"><label class="agd-l" for="xa-model">Model</label><div class="agd-field"><input id="xa-model" value="${esc(p.model_default || '')}" /></div></div>
+        <div class="agd-row"><label class="agd-l" for="xa-key">${p.kind === 'api' ? 'API key' : 'Key'}</label><div class="agd-field"><input id="xa-key" type="password" autocomplete="off" placeholder="Leave empty to keep the saved one" /><button class="btn ghost sm" data-xupdate="${esc(p.id)}" type="button">Save</button></div></div>` : ''}
+      </section>
+      <section class="agd-sec"><h2>Details</h2><dl class="agd-kv">${details.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${extraNote ? `<p class="agd-fine">${esc(extraNote)}</p>` : ''}</section>
+      <footer class="agd-foot">
+        ${!p.extra && p.provider !== 'gemini' && ready(p) && !af ? `<button class="link-btn" data-signin="${esc(p.id)}" type="button">Sign in with a different account</button>` : '<span></span>'}
+        ${p.is_default || p.provider === 'gemini' ? '' : `<button class="agd-remove" data-remove="${esc(p.id)}" type="button">Remove ${esc(nameOf(p))}</button>`}
+      </footer>
     </div></div>`);
   }
   const KIND = { cli: ['Coding apps', 'Installed for you. Paste a free key and it is ready.'], web: ['Websites', 'Nothing to install. Just be signed in to the site in Chrome.'], local: ['On this PC', 'Free and private. Runs on your own computer.'], api: ['With an API key', 'Paste a key from the service. Many have free tiers.'] };
@@ -2055,6 +2168,45 @@
     setTimeout(shotLoop, $('shot-img') || $('pop-img') ? 700 : 1500);
   }
 
+  // Header "Browsers" dropdown: each browser, and where it's connected (which agents use it right now).
+  const BR_LOGO = { chrome: 'googlechrome', edge: 'microsoftedge', brave: 'brave', firefox: 'firefox', opera: 'opera', builtin: '' };
+  function browsersHtml(list) {
+    const users = (S.chromeUsers || []).map(nameFor);
+    const agentsUse = S.hubSettings.agentBrowser === 'builtin' ? 'builtin' : 'chrome';
+    const all = list || [{ id: 'chrome', name: 'Google Chrome', installed: true }, { id: 'builtin', name: 'AgentDock browser', installed: true }];
+    if (!all.some((b) => b.id === 'opera')) all.push({ id: 'opera', name: 'Opera', soon: true });
+    const row = (b) => {
+      const logo = b.id === 'builtin' ? '<img src="/desktop/icon.png?v=35" alt="" class="brm-own" />' : `<img src="/desktop/brand/${BR_LOGO[b.id] || 'googlechrome'}.svg" alt="" />`;
+      let st = '', tone = 'dim', act = '';
+      if (b.id === 'chrome') {
+        if (S.chromeLinking) { st = 'Press Allow in Chrome'; tone = 'amber'; }
+        else if (S.chrome?.connected) { st = `Connected · ${S.tabs.length} tab${S.tabs.length === 1 ? '' : 's'}${users.length ? ' · ' + users.slice(0, 2).join(', ') + (users.length > 2 ? ` +${users.length - 2}` : '') + ' using it' : ''}`; tone = 'green'; act = '<button class="brm-act" data-chrome-off type="button">Disconnect</button>'; }
+        else { st = 'Not connected'; act = '<button class="brm-act on" data-br-link type="button">Connect</button>'; }
+      } else if (b.id === 'builtin') { st = b.linked ? 'Ready · inside AgentDock' : 'Opens when an agent needs it'; tone = b.linked ? 'green' : 'dim'; }
+      else if (b.soon || !b.installed) { st = b.soon ? 'Coming soon' : 'Not installed'; }
+      else { st = 'Coming soon'; }
+      const isAg = b.id === agentsUse;
+      return `<div class="brm-row${b.soon || (b.id !== 'chrome' && b.id !== 'builtin') ? ' off' : ''}"><span class="brm-logo">${logo}</span><span class="brm-t"><b>${esc(String(b.name).replace(/^(Google|Microsoft) /, ''))}${isAg ? '<em>Agents use this</em>' : ''}</b><small class="ags ${tone}">${esc(st)}</small></span>${act}</div>`;
+    };
+    const order = ['chrome', 'builtin', 'edge', 'brave', 'firefox', 'opera'];
+    return `<div class="brm-h">Browsers</div>${all.filter((b) => b.installed || b.soon || b.id === 'builtin').sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)).map(row).join('')}<div class="brm-foot"><button class="link-btn" data-br-settings type="button">Browser settings</button></div>`;
+  }
+  async function openBrowsers(el) {
+    el.below = true;
+    $('menu').classList.remove('hidden');
+    openMenu(el, browsersHtml(S.browsersList), false, 'brm');
+    $('brs').setAttribute('aria-expanded', 'true');
+    try { S.browsersList = (await api('/api/browsers')).browsers; } catch {}
+    if ($('menu').__anchor === el && !$('menu').classList.contains('hidden')) { $('menu').innerHTML = browsersHtml(S.browsersList); }
+  }
+  async function loadPhone() { try { const was = JSON.stringify(S.phone); S.phone = (await api('/api/phone')).phone; if (JSON.stringify(S.phone) !== was && S.view === 'settings') render(); } catch {} }
+  document.addEventListener('click', async (e) => {
+    const t = (q) => e.target.closest?.(q);
+    let el;
+    if (t('[data-phone-on]')) { e.preventDefault(); e.stopPropagation(); try { S.phone = (await api('/api/phone/on', { on: !S.phone?.on })).phone; } catch (er) { toast(er.message, true); } return render(); }
+    if (t('[data-phone-code]')) { e.preventDefault(); e.stopPropagation(); try { S.phone = (await api('/api/phone/code', {})).phone; } catch (er) { toast(er.message, true); } return render(); }
+    if ((el = t('[data-phone-unpair]'))) { e.preventDefault(); e.stopPropagation(); if (!(await ask('Remove this phone?', 'It stops working with this PC until you pair it again.', 'Remove'))) return; try { S.phone = (await api('/api/phone/unpair', { id: el.dataset.phoneUnpair })).phone; } catch (er) { toast(er.message, true); } return render(); }
+  }, true);
   async function linkChrome() {
     if (S.chromeLinking) return;
     S.chromeLinking = true; renderSide();
@@ -2195,7 +2347,7 @@
   const KEYS = [['Ctrl K', 'Search everything'], ['Ctrl N', 'New chat'], ['Ctrl G', 'New group chat'], ['Ctrl F', 'Find in this chat'], ['Ctrl B', 'Show or hide the sidebar'], ['Ctrl J', 'Show or hide the right panel'], ['Ctrl 1 to 4', 'Details, Browser, Terminal, Files'], ['Alt ↑ / Alt ↓', 'Previous or next chat'], ['Ctrl ,', 'Settings'], ['Ctrl /', 'This list'], ['Enter', 'Send'], ['Shift Enter', 'New line'], ['Ctrl V', 'Paste a screenshot'], ['Esc', 'Close a menu or box']];
   function renderSettings() {
     $('stage').__mode = 'settings';
-    const tabs = [['general', 'General'], ['coord', 'Coordinator'], ['agents', 'Limits and costs'], ['folders', 'Folder access'], ['look', 'Appearance'], ['chrome', 'Browsers'], ['data', 'Data'], ['logs', 'Logs'], ['keys', 'Shortcuts'], ['about', 'About']];
+    const tabs = [['general', 'General'], ['coord', 'Coordinator'], ['agents', 'Limits and costs'], ['folders', 'Folder access'], ['look', 'Appearance'], ['chrome', 'Browsers'], ['data', 'Data'], ['phone', 'Phone'], ['logs', 'Logs'], ['keys', 'Shortcuts'], ['about', 'About']];
     const pp = profile(store.get('pick', {}).account);
     const arch = S.sessions.filter((y) => y.archived).length;
     let body = '';
@@ -2258,8 +2410,20 @@
     if (S.setTab === 'data') body = `<div class="sgroup"><h4>Your chats</h4>
         ${setRow('Save all chats', `${S.sessions.length} chats as one Markdown file in Downloads.`, '<button class="btn sm ghost" data-export type="button">Save</button>')}
         ${setRow('Archived chats', `${arch} archived.`, arch ? '<button class="btn sm danger" data-clear-archived type="button">Delete all</button>' : '')}
-        ${setRow('Settings on every PC', 'Pins, folders, agent order, theme and these settings are kept by AgentDock itself, so they follow you to any PC that uses the same AgentDock folder.', '<span class="pill ok">On</span>')}
       </div>`;
+    if (S.setTab === 'phone') {
+      const ph = S.phone;
+      if (!ph) loadPhone();
+      const left = ph?.code ? Math.max(0, Math.round((new Date(ph.code.until) - Date.now()) / 1000)) : 0;
+      body = `<div class="sgroup"><h4>AgentDock on your phone</h4>
+        <p class="co-intro">Chat with your agents from your phone while this PC is on. The phone connects over your home Wi-Fi; nothing goes through the internet.</p>
+        ${setRow('Let my phone connect', ph?.error ? esc(ph.error) : ph?.on ? (ph.running ? 'On. Phones on the same Wi-Fi can find this PC.' : 'Starting…') : 'Off. Phones can\'t reach this PC.', swHub(ph?.on, 'data-phone-on'))}
+        ${ph?.on ? setRow('Pair a phone', ph.code ? `Type this code in the AgentDock app. It works for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.` : 'Open the AgentDock app on your phone, pick this PC, then type the code shown here.', ph.code ? `<span class="ph-code">${esc(ph.code.value.slice(0, 3))} ${esc(ph.code.value.slice(3))}</span>` : '<button class="btn sm" data-phone-code type="button">Show a code</button>') : ''}
+      </div>
+      ${ph?.devices?.length ? `<div class="sgroup"><h4>Paired phones</h4>${ph.devices.map((d) => setRow(esc(d.name), 'Last used ' + esc(ago(d.last)), `<button class="btn sm danger" data-phone-unpair="${esc(d.id)}" type="button">Remove</button>`)).join('')}</div>` : ''}`;
+      if (ph?.code && !S.phoneTick) S.phoneTick = setInterval(() => { if (S.view !== 'settings' || S.setTab !== 'phone' || !S.phone?.code) { clearInterval(S.phoneTick); S.phoneTick = 0; return; } if (new Date(S.phone.code.until) < Date.now()) { S.phone.code = null; loadPhone(); } render(); }, 1000);
+      if (ph && !S.phonePoll) S.phonePoll = setInterval(() => { if (S.view !== 'settings' || S.setTab !== 'phone') { clearInterval(S.phonePoll); S.phonePoll = 0; return; } loadPhone(); }, 4000);
+    }
     if (S.setTab === 'logs') {
       const list = (S.logs || []).filter((l) => S.logLevel !== 'error' || l.level === 'error');
       body = `<div class="sgroup"><h4>Logs<span class="grow"></span></h4>
@@ -2293,7 +2457,7 @@
       </div>`;
     put($('stage'), `<div class="page"><div class="settings">
       <nav class="snav" aria-label="Settings sections"><h2>Settings</h2>${tabs.map(([k, l]) => `<button class="${S.setTab === k ? 'on' : ''}" data-settab="${k}" type="button">${l}</button>`).join('')}
-        <a class="mob-card" data-url="https://kapyarilabs.com/apps/agentdock/" href="#"><span class="mob-phone" aria-hidden="true"><i></i><i></i><i></i></span><b>AgentDock on your phone</b><small>Check on your agents, answer their cards and start chats from anywhere.</small><span class="mob-cta">Learn more ${I.ext}</span></a></nav>
+        <a class="mob-card" data-settab="phone" href="#"><span class="mob-phone" aria-hidden="true"><i></i><i></i><i></i></span><b>AgentDock on your phone</b><small>Check on your agents, answer their cards and start chats from anywhere.</small><span class="mob-cta">Set it up ${I.right}</span></a></nav>
       <div class="sbody">${body}</div>
     </div></div>`);
   }
@@ -2631,7 +2795,7 @@
     });
   }
   /* ---------- Ctrl K: search everything ---------- */
-  const APP_VERSION = '1.7.1';
+  const APP_VERSION = '1.8.0';
   S.cmd = { q: '', i: 0, hits: [], msgHits: [], timer: null };
   function cmdActions() {
     return [
@@ -2743,6 +2907,8 @@
     CSS.highlights.set('find-on', new Highlight(ranges[S.find.i]));
     if (jump) { const r = ranges[S.find.i].getBoundingClientRect(); const sc = $('scroll'); if (sc) sc.scrollTop += r.top - sc.getBoundingClientRect().top - sc.clientHeight / 3; }
   }
+  document.addEventListener('input', (e) => { if (e.target.id === 'a-code') { S.code.val = e.target.value; if (S.code.phase === 'error') { S.code.phase = ''; S.code.err = ''; } if (!S.code.id) S.code.id = S.agentId; } });
+  document.addEventListener('keydown', (e) => { if (e.target.id === 'a-code' && e.key === 'Enter') { e.preventDefault(); document.querySelector('[data-code]')?.click(); } });
   document.addEventListener('input', (e) => { if (e.target.id === 'find-q') { S.find.q = e.target.value; S.find.i = 0; doFind(true); } });
   document.addEventListener('keydown', (e) => {
     if (e.target.id !== 'find-q') return;
@@ -3188,6 +3354,7 @@
     const images = S.attach.filter((a) => a.id).map((a) => ({ id: a.id, name: a.name }));
     const files = S.attach.filter((a) => a.path).map((a) => a.path);
     if (!text && !images.length && !files.length) return;
+    if (text.startsWith('/') && !images.length && !files.length && slashRun(text)) return;
     if (S.view === 'group') {
       if (!S.group) return;
       try {
@@ -3263,9 +3430,9 @@
     }
     if (t('[data-ka-open]')) { closeMenu(); return kaModal(); }
     if (t('[data-ka-close]')) return closeModal();
-    if ((el = t('[data-ka-go]'))) { try { const r = await api('/api/account/signin', { provider: el.dataset.kaGo }); S.account = r.account; openUrl(r.url); kaModal(); } catch (e) { toast(e.message, true); } return; }
-    if (t('[data-ka-cancel]')) { try { S.account = (await api('/api/account/cancel', {})).account; } catch {} kaModal(); return; }
-    if (t('[data-ka-out]')) { closeMenu(); try { S.account = (await api('/api/account/signout', {})).account; toast('Signed out of Kapyari.'); } catch (e) { toast(e.message, true); } renderSide(); return; }
+    if ((el = t('[data-ka-go]'))) { try { const r = await api('/api/account/signin', { provider: el.dataset.kaGo }); S.account = r.account; openUrl(r.url); S.account.signedIn ? kaModal() : renderLock(); } catch (e) { toast(e.message, true); } return; }
+    if (t('[data-ka-cancel]')) { try { S.account = (await api('/api/account/cancel', {})).account; } catch {} S.account?.signedIn ? kaModal() : renderLock(); return; }
+    if (t('[data-ka-out]')) { closeMenu(); if (!(await ask('Sign out?', 'Your agents and chats are hidden until you sign in again. Nothing is deleted.', 'Sign out'))) return; try { await api('/api/account/signout', {}); } catch (e) { return toast(e.message, true); } location.reload(); return; }
     if (t('[data-ka-sync]')) { closeMenu(); await pushSettings(false); return; }
     if (await rowClick(t, e)) return;
     if (await reviewClick(t)) return;
@@ -3325,7 +3492,7 @@
       return render();
     }
     if ((el = t('#menu [data-gm]'))) { await groupMenuAction(el); return; }
-    if (t('#menu') && !t('[data-acct], [data-acct-langs], [data-acct-back], [data-lang], [data-cmp-auto], [data-cmp-now]')) return;
+    if (t('#menu') && !t('[data-acct], [data-acct-langs], [data-acct-back], [data-lang], [data-cmp-auto], [data-cmp-now], [data-chrome-off], [data-br-link], [data-br-settings], [data-url], [data-ka-out]')) return;
     if ((el = t('[data-menu="perm"]'))) {
       if (!$('menu').classList.contains('hidden') && $('menu').__anchor === el) return closeMenu();
       $('menu').classList.remove('hidden');
@@ -3459,7 +3626,6 @@
     if ((el = t('[data-conn-fold]'))) { const sec = el.closest('.psec'); foldToggle('connOpen', false, sec?.querySelector('.conn, .conn-none'), renderPanel, () => document.querySelector('.conn-sec:not(.act-sec) .conn, .conn-sec:not(.act-sec) .conn-none')); return; }
     if ((el = t('[data-act-fold]'))) { const sec = el.closest('.psec'); foldToggle('actOpen', false, sec?.querySelector('.ta'), renderPanel, () => document.querySelector('.act-sec .ta')); return; }
     if ((el = t('[data-mpage]'))) { S.mediaPage = Math.max(0, S.mediaPage + Number(el.dataset.mpage)); renderPanel(); return; }
-    if ((el = t('[data-br-soon]'))) { toast(`${el.dataset.brSoon} support is coming soon. Chrome works now.`); return; }
     if ((el = t('[data-bu-view]'))) {
       const id = el.dataset.buView;
       const tab = S.tabs.find((x) => x.owner === id || (x.collaborators || []).includes(id)) || S.tabs.find((x) => x.active) || S.tabs[0];
@@ -3468,14 +3634,12 @@
       try { const r = await api('/api/tab/shot', { tab_id: tab.tab_id }); if ($('pop-img')) $('pop-img').src = r.image; } catch {}
       return;
     }
-    if ((el = t('#chrome-btn'))) {
-      if (S.chrome?.connected) {
-        if (!$('menu').classList.contains('hidden') && $('menu').__anchor === el) return closeMenu();
-        openMenu(el, `<div class="mh">Chrome connected</div><div class="mnote">${S.tabs.length} tabs open. Agents can use Chrome, and Chat mode works. Stays connected until Chrome closes.</div><div class="sep"></div><button class="mi" data-chrome-off type="button"><span class="ml"><b>Disconnect</b></span></button>`);
-        return;
-      }
-      return linkChrome();
+    if ((el = t('#brs'))) {
+      if (!$('menu').classList.contains('hidden') && $('menu').__anchor === el) return closeMenu();
+      return openBrowsers(el);
     }
+    if (t('[data-br-link]')) { closeMenu(); await linkChrome(); return; }
+    if (t('[data-br-settings]')) { closeMenu(); S.setTab = 'chrome'; return go('settings'); }
     if (t('[data-chrome-off]')) { closeMenu(); await api('/api/chrome/disconnect', {}).catch(() => {}); await loadDash(); renderSide(); renderPanel(); return; }
     if (t('#acct-settings')) { closeMenu(); return go('settings'); }
     if ((el = t('#acct-open'))) {
@@ -3566,15 +3730,43 @@
       return go('chat', { curId: null });
     }
     if ((el = t('[data-signin]'))) {
-      try { const out = await api('/api/profiles/launch', { id: el.dataset.signin, mode: 'login' }); if (out.url) openUrl(out.url); toast('Sign-in started. Finish it on the page that opens.'); }
+      S.code = { id: null, phase: '', err: '', val: '' };
+      try { const out = await api('/api/profiles/launch', { id: el.dataset.signin, mode: 'login' }); if (out.url) openUrl(out.url); }
       catch (er) { toast(er.message, true); }
-      await loadDash(); return render();
+      await loadDash();
+      if (S.view !== 'agent' || S.agentId !== el.dataset.signin) return go('agent', { agentId: el.dataset.signin });
+      return render();
     }
     if ((el = t('[data-code]'))) {
+      const id = el.dataset.code;
       const code = $('a-code')?.value.trim();
-      if (!code) return;
-      try { await api('/api/profiles/submit-code', { id: el.dataset.code, code }); toast('Code sent.'); } catch (er) { toast(er.message, true); }
-      await loadDash(); return render();
+      if (!code) { $('a-code')?.focus(); return; }
+      if (S.code.id === id && (S.code.phase === 'sending' || S.code.phase === 'done')) return;
+      // The button itself shows what is happening: Connecting, then Connected. No toast.
+      S.code = { id, phase: 'sending', err: '', val: code };
+      render();
+      const t0 = Date.now();
+      try {
+        await api('/api/profiles/submit-code', { id, code });
+        // Wait for the agent's own sign-in to finish (up to 25 s).
+        let ok = false;
+        while (Date.now() - t0 < 25000) {
+          await new Promise((r) => setTimeout(r, 900));
+          await loadDash().catch(() => {});
+          const p = profile(id);
+          if (p?.auth_flow?.status === 'error') throw new Error('That code did not work. Copy it again and retry.');
+          if (p && p.signedIn && !p.tokenExpired && p.auth_flow?.status !== 'waiting') { ok = true; break; }
+        }
+        if (!ok) throw new Error('No answer yet. Check the code and try again.');
+        await new Promise((r) => setTimeout(r, Math.max(0, 700 - (Date.now() - t0))));
+        S.code = { id, phase: 'done', err: '', val: code };
+        render();
+        setTimeout(() => { if (S.code.id === id && S.code.phase === 'done') { S.code = { id: null, phase: '', err: '', val: '' }; render(); } }, 1600);
+      } catch (er) {
+        S.code = { id, phase: 'error', err: er.message || 'That code did not work.', val: code };
+        render();
+      }
+      return;
     }
     if ((el = t('[data-save-name]'))) {
       try { await api('/api/profile/update', { id: el.dataset.saveName, name: $('a-name').value }); toast('Saved.'); } catch (er) { toast(er.message, true); }
@@ -3772,6 +3964,122 @@
     document.addEventListener('wheel', hide, { passive: true, capture: true });
     document.addEventListener('keydown', hide, true);
   }
+
+
+  /* ---------- "/" commands in the message box: a list that filters as you type, like Claude Code ---------- */
+  // AgentDock's own commands run here; anything else starting with / goes to the agent's own app (its skills and commands).
+  const SLASH = [
+    { n: 'new', d: 'Start a new chat', run: () => go('chat', { curId: null }) },
+    { n: 'clear', d: 'New chat with the same agent and model', run: () => { const k = pick(); S.draft = { ...S.draft, account: k.account, model: k.model, effort: k.effort }; go('chat', { curId: null }); } },
+    { n: 'model', d: 'Change the agent, model or reasoning', run: () => { const chip = document.querySelector('[data-menu="model"]'); if (chip) chip.click(); } },
+    { n: 'compact', d: 'Shrink this chat so the agent remembers more', chat: true, run: async () => { if (S.cur.busy) return toast('Wait for the reply to finish.'); try { await api('/api/session/compact', { id: S.cur.id }); await loadCur(); fast(); render(); } catch (e) { toast(e.message, true); } } },
+    { n: 'stop', d: 'Stop the reply', chat: true, run: () => stop() },
+    { n: 'rename', d: 'Rename this chat', arg: 'new name', chat: true, run: async (a) => { if (!a) return toast('Type a name after /rename.'); try { await api('/api/session/rename', { id: S.cur.id, title: a }); S.cur.title = a; await loadSessions(); render(); } catch (e) { toast(e.message, true); } } },
+    { n: 'project', d: 'Pick a project for this chat', run: () => document.querySelector('[data-menu="project"]')?.click() },
+    { n: 'permissions', d: 'Ask first or bypass permissions', run: () => document.querySelector('[data-menu="perm"]')?.click() },
+    { n: 'export', d: 'Save this chat as a Markdown file', chat: true, run: () => exportChat('md') },
+    { n: 'agent', d: "Open this agent's page", run: () => { const k = pick(); if (k.account) go('agent', { agentId: k.account }); } },
+    { n: 'group', d: 'Start a group chat', run: () => { S.gEdit = null; S.gSetup = newSetup(); go('groupNew'); } },
+    { n: 'usage', d: 'See every agent’s allowance', run: () => go('usage') },
+    { n: 'settings', d: 'Open settings', run: () => go('settings') },
+  ];
+  S.slash = { open: false, i: 0, list: [], agentCmds: {}, loading: {} };
+  async function agentCmds(acct) {
+    if (!acct) return [];
+    const c = S.slash.agentCmds[acct];
+    if (c && Date.now() - c.at < 60_000) return c.list;
+    if (S.slash.loading[acct]) return c?.list || [];
+    S.slash.loading[acct] = true;
+    try { const r = await api('/api/commands?account=' + encodeURIComponent(acct)); S.slash.agentCmds[acct] = { at: Date.now(), list: r.commands || [] }; } catch { S.slash.agentCmds[acct] = { at: Date.now(), list: [] }; }
+    S.slash.loading[acct] = false;
+    return S.slash.agentCmds[acct].list;
+  }
+  function slashItems(q) {
+    const inChat = S.view === 'chat' && S.cur;
+    const k = pick();
+    const own = SLASH.filter((c) => (!c.chat || inChat) && S.view !== 'group').map((c) => ({ ...c, kind: 'app' }));
+    const theirs = (S.slash.agentCmds[k.account]?.list || []).map((c) => ({ n: c.name, d: c.desc || '', kind: 'agent', arg: c.arg || '' }));
+    const all = [...own, ...theirs];
+    q = q.toLowerCase();
+    const starts = all.filter((c) => c.n.toLowerCase().startsWith(q));
+    const has = all.filter((c) => !starts.includes(c) && (c.n.toLowerCase().includes(q) || (q.length > 2 && c.d.toLowerCase().includes(q))));
+    return [...starts, ...has].slice(0, 40);
+  }
+  function slashBox() {
+    let el = $('slash');
+    if (!el) { el = document.createElement('div'); el.id = 'slash'; el.className = 'slash hidden'; el.setAttribute('role', 'listbox'); document.body.appendChild(el); }
+    return el;
+  }
+  function slashClose() { S.slash.open = false; const el = $('slash'); if (el) { el.classList.add('hidden'); el.innerHTML = ''; } }
+  function slashUpdate() {
+    const t = $('input');
+    if (!t || document.activeElement !== t) return slashClose();
+    const v = t.value;
+    const m = /^\/([\w:.-]*)$/.exec(v.slice(0, t.selectionStart));
+    if (!m) return slashClose();
+    const k = pick();
+    if (k.account && !S.slash.agentCmds[k.account]) agentCmds(k.account).then(() => { if (S.slash.open) slashUpdate(); });
+    const list = slashItems(m[1]);
+    S.slash.list = list;
+    if (!list.length) return slashClose();
+    if (!S.slash.open) S.slash.i = 0;
+    S.slash.open = true;
+    S.slash.i = Math.min(S.slash.i, list.length - 1);
+    const el = slashBox();
+    const who = profile(k.account);
+    let lastKind = '';
+    el.innerHTML = list.map((c, i) => {
+      const head = c.kind !== lastKind ? `<div class="sl-h">${c.kind === 'app' ? 'AgentDock' : esc(who ? nameOf(who) : 'Agent')}</div>` : '';
+      lastKind = c.kind;
+      return `${head}<button class="sl-i${i === S.slash.i ? ' on' : ''}" data-sl="${i}" type="button" role="option" aria-selected="${i === S.slash.i}"><span class="sl-n">/${esc(c.n)}${c.arg ? ` <i>${esc(c.arg)}</i>` : ''}</span><span class="sl-d">${esc(c.d)}</span></button>`;
+    }).join('');
+    const comp = t.closest('.composer') || t;
+    const r = comp.getBoundingClientRect();
+    el.classList.remove('hidden');
+    el.style.left = r.left + 'px';
+    el.style.width = r.width + 'px';
+    el.style.bottom = (window.innerHeight - r.top + 8) + 'px';
+    el.querySelector('.sl-i.on')?.scrollIntoView({ block: 'nearest' });
+  }
+  function slashPick(i, fromTab) {
+    const c = S.slash.list[i];
+    const t = $('input');
+    if (!c || !t) return;
+    const takesArg = c.arg || c.kind === 'agent';
+    if (takesArg || fromTab) {
+      t.value = '/' + c.n + ' ';
+      t.setSelectionRange(t.value.length, t.value.length);
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+      slashClose();
+      return;
+    }
+    slashClose();
+    t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true }));
+    c.run?.();
+  }
+  // Runs an AgentDock command typed in full (e.g. "/rename Plans"). Returns true when it was one.
+  function slashRun(text) {
+    const m = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(text);
+    if (!m) return false;
+    const c = SLASH.find((x) => x.n === m[1].toLowerCase());
+    if (!c) return false;
+    if (c.chat && !(S.view === 'chat' && S.cur)) { toast(`/${c.n} works inside a chat.`); return true; }
+    const t = $('input'); if (t) { t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); }
+    c.run((m[2] || '').trim());
+    return true;
+  }
+  document.addEventListener('input', (e) => { if (e.target.id === 'input') slashUpdate(); });
+  document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-sl]'); if (b) { e.preventDefault(); slashPick(Number(b.dataset.sl)); $('input')?.focus(); return; } if (S.slash.open && !e.target.closest?.('#slash') && e.target.id !== 'input') slashClose(); }, true);
+  document.addEventListener('focusout', (e) => { if (e.target.id === 'input') setTimeout(() => { if (document.activeElement?.id !== 'input' && !document.activeElement?.closest?.('#slash')) slashClose(); }, 120); });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.id !== 'input' || !S.slash.open) return;
+    const n = S.slash.list.length;
+    if (e.key === 'ArrowDown') { e.preventDefault(); e.stopImmediatePropagation(); S.slash.i = (S.slash.i + 1) % n; slashUpdate(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); S.slash.i = (S.slash.i - 1 + n) % n; slashUpdate(); }
+    else if (e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); slashPick(S.slash.i, true); }
+    else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopImmediatePropagation(); slashPick(S.slash.i); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); slashClose(); }
+  }, true);
 
   /* ---------- polling ---------- */
   let fastUntil = 0;

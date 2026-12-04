@@ -232,10 +232,97 @@ function inspectCodexAuth(codexHome) {
     const idToken = j.tokens?.id_token || j.id_token || null;
     const email = decodeJwtEmail(idToken);
     const signedIn = Boolean(idToken || j.tokens?.access_token || j.OPENAI_API_KEY);
-    return { signedIn, email };
+    let plan = null;
+    try { plan = JSON.parse(Buffer.from(String(idToken).split('.')[1], 'base64url').toString('utf8'))['https://api.openai.com/auth']?.chatgpt_plan_type || null; } catch {}
+    // A ChatGPT sign-in with no refresh token left can't renew itself.
+    const tokenExpired = Boolean(j.tokens && !j.tokens.refresh_token && !j.tokens.access_token && !j.OPENAI_API_KEY);
+    return { signedIn, email, plan, tokenExpired, usage: codexLogUsage(codexHome) };
   } catch {
     return { signedIn: false, email: null };
   }
+}
+
+// Codex writes its 5-hour and weekly use into every session log (token_count -> rate_limits).
+// Read the newest log's last numbers; cached by file time so this stays cheap.
+const codexLogCache = new Map(); // home -> { file, mtime, usage }
+function codexWindows(primary, secondary, at) {
+  const w = (x) => (x && x.used_percent != null ? { percent: Math.round(Number(x.used_percent)), resets_at: x.resets_at || x.reset_at ? new Date(Number(x.resets_at || x.reset_at) * 1000).toISOString() : null } : null);
+  const all = [primary, secondary].filter(Boolean);
+  const mins = (x) => Number(x.window_minutes || (x.limit_window_seconds ? x.limit_window_seconds / 60 : 0));
+  const five = all.find((x) => mins(x) > 0 && mins(x) <= 600) || primary;
+  const week = all.find((x) => mins(x) > 600) || (secondary !== five ? secondary : null);
+  return { fetched_at: at, five_hour: w(five), weekly: w(week) };
+}
+function codexLogUsage(home) {
+  try {
+    const root = path.join(home, 'sessions');
+    if (!fs.existsSync(root)) return null;
+    let newest = null;
+    const years = fs.readdirSync(root).filter((n) => /^\d{4}$/.test(n)).sort().slice(-2).reverse();
+    outer: for (const y of years) {
+      for (const m of fs.readdirSync(path.join(root, y)).sort().reverse()) {
+        for (const d of fs.readdirSync(path.join(root, y, m)).sort().reverse()) {
+          const dir = path.join(root, y, m, d);
+          for (const n of fs.readdirSync(dir)) {
+            if (!n.endsWith('.jsonl')) continue;
+            const st = fs.statSync(path.join(dir, n));
+            if (!newest || st.mtimeMs > newest.mtime) newest = { file: path.join(dir, n), mtime: st.mtimeMs };
+          }
+          if (newest) break outer;
+        }
+      }
+    }
+    if (!newest) return null;
+    const c = codexLogCache.get(home);
+    if (c && c.file === newest.file && c.mtime === newest.mtime) return c.usage;
+    // Only the end of the file is needed.
+    const fd = fs.openSync(newest.file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, 400_000);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    fs.closeSync(fd);
+    const lines = buf.toString('utf8').split('\n').reverse();
+    let usage = null;
+    for (const line of lines) {
+      if (!line.includes('"rate_limits"')) continue;
+      try {
+        const rl = JSON.parse(line).payload?.rate_limits;
+        if (rl && (rl.primary || rl.secondary)) { usage = codexWindows(rl.primary, rl.secondary, Math.round(newest.mtime)); break; }
+      } catch {}
+    }
+    codexLogCache.set(home, { ...newest, usage });
+    return usage;
+  } catch { return null; }
+}
+// Live numbers, the same request the Codex app makes for its own status page.
+async function fetchLiveCodexUsage(id, home) {
+  const cached = liveUsageCache.get(id);
+  if (cached && (Date.now() - cached.fetchedAt < USAGE_TTL_MS || (cached.retryAt && Date.now() < cached.retryAt))) return cached;
+  let t = null;
+  try { t = JSON.parse(fs.readFileSync(path.join(home, 'auth.json'), 'utf8')).tokens || null; } catch { return null; }
+  if (!t?.access_token) return null;
+  let acct = t.account_id;
+  if (!acct) { try { acct = JSON.parse(Buffer.from(String(t.id_token).split('.')[1], 'base64url').toString('utf8'))['https://api.openai.com/auth']?.chatgpt_account_id; } catch {} }
+  try {
+    const headers = { Authorization: `Bearer ${t.access_token}`, 'User-Agent': 'codex_cli_rs', originator: 'codex_cli_rs', Accept: 'application/json' };
+    if (acct) headers['ChatGPT-Account-Id'] = acct;
+    const res = await fetch('https://chatgpt.com/backend-api/wham/usage', { headers, signal: AbortSignal.timeout(6000) });
+    if (res.status === 401 || res.status === 403) {
+      // An old short token: Codex renews it on its next run. Not a sign-out while a refresh token exists.
+      const entry = { fetchedAt: Date.now(), usage: cached?.usage || null, expired: !t.refresh_token, retryAt: Date.now() + 10 * 60_000 };
+      liveUsageCache.set(id, entry);
+      return entry;
+    }
+    if (res.status === 429) { const entry = { ...(cached || { usage: null, expired: false }), fetchedAt: Date.now(), retryAt: Date.now() + 15 * 60_000 }; liveUsageCache.set(id, entry); return entry; }
+    if (!res.ok) return cached || null;
+    const j = await res.json();
+    const rl = j.rate_limit || {};
+    const usage = { ...codexWindows(rl.primary_window, rl.secondary_window, Date.now()), live: true };
+    const entry = { fetchedAt: Date.now(), usage: newer(usage, cached?.usage), expired: false, plan: j.plan_type || null };
+    liveUsageCache.set(id, entry);
+    return entry;
+  } catch { return cached || null; }
 }
 
 function inspectGrokAuth(grokDir) {
@@ -335,9 +422,16 @@ function noteRunUsage(id, info) {
 }
 
 export async function refreshLiveUsage(profiles) {
-  const claudeProfiles = profiles.filter((p) => p.provider === 'claude' && p.signedIn);
+  const liveProfiles = profiles.filter((p) => (p.provider === 'claude' || p.provider === 'codex') && p.signedIn);
   await Promise.all(
-    claudeProfiles.map(async (p) => {
+    liveProfiles.map(async (p) => {
+      if (p.provider === 'codex') {
+        const live = await fetchLiveCodexUsage(p.id, p.config_dir);
+        if (live?.usage) p.usage = newer(live.usage, p.usage);
+        if (live?.plan && !p.plan) p.plan = live.plan;
+        if (live?.expired) p.tokenExpired = true;
+        return;
+      }
       const live = await fetchLiveClaudeUsage(p.id, p.config_dir);
       if (!live) return;
       if (live.expired) {

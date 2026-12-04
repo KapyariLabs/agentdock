@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.5.0
+
+- Agent page rebuilt: one clean column with status, allowance, chats, settings and details. The sign-in button only shows when an agent needs it.
+- Pasting a sign-in code: the button itself shows Sending, then Connected, instead of a pop-up.
+- ChatGPT (Codex) agents now show their allowance, and no longer say "Sign in again" when they are signed in.
+- AgentDock needs your Kapyari account. Your agents and chats belong to it and are hidden while you are signed out (nothing is deleted).
+- Account menu tidied: Manage account, then Sign out at the bottom. Save all chats moved to Settings.
+- Browsers button opens a list of each browser and where it is connected.
+- Type / in a chat for a list of commands that filters as you type. Pick with the mouse, or arrows and Enter/Tab. Your agent's own commands and skills are passed straight through.
+- Group chat setup rebuilt: a list of your agents with a switch, model and reasoning for each, and clearer steps.
+- Sidebar status is plain coloured text.
+- New: Settings > Phone lets the AgentDock phone app use your agents over your home Wi-Fi (off until you switch it on, paired with a 6-digit code).
+
 ## v1.4.1
 
 - Update pill: a thin blue-purple line runs round its edge instead of a glow.

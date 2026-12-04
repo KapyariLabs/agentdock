@@ -58,6 +58,9 @@ async function call(action, { method = 'GET', body = null, query = '' } = {}) {
   return { status: r.status, ...j };
 }
 
+// The signed-in Kapyari user's id, or null when signed out (AgentDock is locked then).
+export const accountUserId = () => (acct?.user?.id != null ? String(acct.user.id) : null);
+
 export function accountView() {
   liveProviders();
   return {
@@ -110,7 +113,8 @@ export async function refresh() {
   if (!acct?.cookie) return accountView();
   try {
     const me = await call('me');
-    if (!me.user) { acct = null; save(); lastErr = 'Signed out on the website. Sign in again.'; return accountView(); }
+    // Only a clear "not signed in" from the website signs you out here; an error page or outage keeps you in.
+    if (!me.user) { if (me.status === 401 || me.status === 403 || (me.status === 200 && me.ok === false)) { acct = null; save(); lastErr = 'Signed out on the website. Sign in again.'; } return accountView(); }
     acct.csrf = me.csrf || acct.csrf;
     acct.user = { id: me.user.id, name: me.user.name || me.user.username || acct.user?.name, avatar: me.user.avatar_url || me.user.avatar || acct.user?.avatar || '' };
     const ent = await call('app-entitlements', { query: '&app=' + APP }).catch(() => ({}));

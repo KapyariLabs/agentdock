@@ -10,7 +10,8 @@ import { runWebChat, builtinChatReady, chatPageIds } from './webchat.mjs';
 import { extraCatalog, addExtra, setupExtra, updateExtra } from './extra-agents.mjs';
 import { ChromeCDP, useBuiltinBrowser, builtinBrowserPort, setBrowserOrder, activePortFile } from './cdp.mjs';
 import { installFeatures } from './features.mjs';
-import { accountView, startSignIn, cancelSignIn, refresh as refreshAccount, signOut as accountSignOut, pullSettings, pushSettings } from './kapyari-account.mjs';
+import { installPhone } from './phone.mjs';
+import { accountView, accountUserId, startSignIn, cancelSignIn, refresh as refreshAccount, signOut as accountSignOut, pullSettings, pushSettings } from './kapyari-account.mjs';
 import { listProfiles, refreshLiveUsage, addProfile, removeProfile, launchProfile, submitLoginCode, runAgentChat, getAgentColor, getModels, canChat, setAgentPrefs, CHROME_COLORS } from './profiles.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -141,7 +142,7 @@ export function createHub({
   // "log in"), and the mark fades after 10 min or as soon as the login files change, so an agent is never stuck
   // showing "Signed out" when its login is fine.
   const authBadAt = new Map();
-  const AUTH_ERR = /authentication_error|authentication failed|invalid (api key|bearer|access token|x-api-key)|oauth token (has )?expired|please run .login|not logged in|login has ended|re-?authenticate|401 unauthorized|refresh token/i;
+  const AUTH_ERR = /authentication_error|authentication failed|invalid (api key|bearer|access token|x-api-key)|oauth token (has )?expired|please run .login|not logged in|login has ended|re-?authenticate|401 unauthorized|refresh token (has )?(expired|was revoked|is invalid|was already used)|provided authentication token is expired/i;
   const credStamp = (acct) => { try { const p = listProfiles().find((y) => y.id === acct); const dir = p?.config_dir; if (!dir) return 0; return Math.max(...['.credentials.json', 'auth.json'].map((n) => { try { return fs.statSync(path.join(dir, n)).mtimeMs; } catch { return 0; } })); } catch { return 0; } };
   const authBad = { has: (acct) => { const at = authBadAt.get(acct); if (!at) return false; if (Date.now() - at > 10 * 60_000 || credStamp(acct) > at) { authBadAt.delete(acct); return false; } return true; } };
   const noteResult = (acct, err) => { if (!err) authBadAt.delete(acct); else if (AUTH_ERR.test(err)) authBadAt.set(acct, Date.now()); };
@@ -890,6 +891,48 @@ export function createHub({
     }, 20_000);
   }
 
+  // "/" commands each agent's own app understands. Claude: commands/*.md, skills/*/SKILL.md (+ plugins). Codex: prompts/*.md.
+  const cmdCache = new Map();
+  function agentCommands(acct) {
+    const prof = listProfiles().find((p) => p.id === acct);
+    if (!prof?.config_dir) return [];
+    const hit = cmdCache.get(acct);
+    if (hit && Date.now() - hit.at < 60_000) return hit.list;
+    const out = new Map();
+    const desc = (file) => { try { const t = fs.readFileSync(file, 'utf8').slice(0, 4000); const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t); const d = fm && /^description:\s*(.+)$/m.exec(fm[1]); const h = fm && /^argument-hint:\s*(.+)$/m.exec(fm[1]); return { d: d ? d[1].replace(/^["']|["']$/g, '').trim() : (t.replace(/^---[\s\S]*?---/, '').trim().split(/\r?\n/)[0] || '').replace(/^#+\s*/, ''), arg: h ? h[1].replace(/^["']|["']$/g, '').trim() : '' }; } catch { return { d: '', arg: '' }; } };
+    const add = (name, file) => { if (!name || out.has(name) || out.size > 300) return; const x = desc(file); out.set(name, { name, desc: x.d.slice(0, 140), arg: x.arg.slice(0, 40) }); };
+    const mdDir = (dir, prefix = '') => { try { for (const n of fs.readdirSync(dir)) { const f = path.join(dir, n); if (n.endsWith('.md')) add(prefix + n.slice(0, -3), f); else if (fs.statSync(f).isDirectory()) mdDir(f, prefix + n + ':'); } } catch {} };
+    const skillDir = (dir, prefix = '') => { try { for (const n of fs.readdirSync(dir)) { const f = path.join(dir, n, 'SKILL.md'); if (fs.existsSync(f)) add(prefix + n, f); } } catch {} };
+    if (prof.provider === 'claude') {
+      mdDir(path.join(prof.config_dir, 'commands'));
+      skillDir(path.join(prof.config_dir, 'skills'));
+      // Plugin skills/commands: plugins/cache/<market>/<plugin>/<version>/{skills,commands}
+      try {
+        const cache = path.join(prof.config_dir, 'plugins', 'cache');
+        for (const mk of fs.readdirSync(cache)) for (const pl of fs.readdirSync(path.join(cache, mk))) {
+          const vers = fs.readdirSync(path.join(cache, mk, pl)).sort();
+          const base = path.join(cache, mk, pl, vers.at(-1) || '');
+          skillDir(path.join(base, 'skills'), pl + ':');
+          mdDir(path.join(base, 'commands'), pl + ':');
+        }
+      } catch {}
+    } else if (prof.provider === 'codex') {
+      try { for (const n of fs.readdirSync(path.join(prof.config_dir, 'prompts'))) if (n.endsWith('.md')) add('prompts:' + n.slice(0, -3), path.join(prof.config_dir, 'prompts', n)); } catch {}
+    }
+    const list = [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+    cmdCache.set(acct, { at: Date.now(), list });
+    return list;
+  }
+  // Codex runs saved prompts itself only in its own window, so AgentDock fills them in ($ARGUMENTS, $1..$9).
+  function codexPrompt(home, name, args) {
+    try {
+      if (!/^[\w.-]+$/.test(name)) return '';
+      const t = fs.readFileSync(path.join(home, 'prompts', name + '.md'), 'utf8').replace(/^---[\s\S]*?---\r?\n?/, '');
+      const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+      return t.replace(/\$ARGUMENTS/g, String(args || '').trim()).replace(/\$([1-9])/g, (_, i) => parts[i - 1] || '').trim();
+    } catch { return ''; }
+  }
+
   function sendInSession(x, text, extraContext = '', images = [], opts = {}) {
     if (x.busy) throw new Error('Still working on the last message');
     if (!x.clis || typeof x.clis !== 'object') x.clis = x.cli ? { [x.account]: x.cli } : {};
@@ -949,7 +992,12 @@ export function createHub({
       'For any task with more than two steps, keep a live checklist with set_checklist (or TodoWrite) and update it as you go. ' +
       'When you need a decision, call ask_user (the user gets a card with buttons). When you need access you do not have (changing files, running commands, a folder, pushing, publishing), call request_access instead of stopping or asking in text.' + NL2 + '---' + NL2 + prompt;
     if (x.coord) prompt = (x.clis[key] ? '' : COORD_BRIEF + NL2) + 'Live board of all chats right now:' + NL2 + coordBoard() + NL2 + '---' + NL2 + prompt;
-    const cheap = web ? '' : efficiencyPick(x, text, prov, pics.length || files.length);
+    const cmdM = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(String(text || '').trim());
+    if (cmdM && !web && !extraContext) {
+      if (prov === 'claude') prompt = String(text).trim();
+      else if (prov === 'codex' && cmdM[1].startsWith('prompts:')) { const body = codexPrompt(prof.config_dir, cmdM[1].slice(8), cmdM[2] || ''); if (body) prompt = prompt.replace(String(text).trim(), body); }
+    }
+    const cheap = web || cmdM ? '' : efficiencyPick(x, text, prov, pics.length || files.length);
     const turnModel = cheap || x.model;
     const dirs = [...dirsFor(acct, x), ...files.map((f) => (fs.statSync(f).isDirectory() ? f : path.dirname(f)))];
     const agentRun = (p, work, sid = x.clis[key] || null, label = null) => runAgentChat(acct, p, {
@@ -1272,6 +1320,24 @@ export function createHub({
     return val.length === expected.length && crypto.timingSafeEqual(Buffer.from(val), Buffer.from(expected));
   }
 
+  // Which Kapyari account each connected agent belongs to. An agent with no owner yet goes to whoever is signed in.
+  if (!state.owners || typeof state.owners !== 'object') state.owners = {};
+  const LOCK_FREE = /^\/api\/(account(\/.*)?|call|health|version|card\/answer|dashboard)$/;
+  function mine(profiles) {
+    const me = accountUserId();
+    if (!me) return [];
+    let changed = false;
+    const out = profiles.filter((p) => {
+      const connected = p.signedIn || (p.extra && p.has_key);
+      if (connected && !state.owners[p.id]) { state.owners[p.id] = me; changed = true; }
+      return !state.owners[p.id] || state.owners[p.id] === me;
+    });
+    if (changed) saveState();
+    return out;
+  }
+  const hiddenAcct = (id) => { const me = accountUserId(); const o = state.owners?.[id]; return Boolean(o && me && o !== me) || !me; };
+
+  const phone = installPhone({ state, saveState, hubPort: port, hubToken: state.token });
   const feat = installFeatures({ state, saveState, sendJson, listProfiles, runAgentChat, canChat, mediaFor, pathsInText, findSession, sessionView, sendInSession, projFolders, cdp, root, who, logEvent });
 
   const server = http.createServer(async (req, res) => {
@@ -1358,6 +1424,11 @@ export function createHub({
       return sendJson(req, res, 401, { error: 'Hub token required' });
     }
 
+    // Signed out = locked. Agents running elsewhere (MCP tools via /api/call) keep working; the app's own data does not show.
+    if (!accountUserId() && url.pathname.startsWith('/api/') && !LOCK_FREE.test(url.pathname)) {
+      return sendJson(req, res, 423, { error: 'Sign in to AgentDock first.', locked: true });
+    }
+
     try {
       if (req.method === 'GET' && url.pathname === '/api/account') {
         return sendJson(req, res, 200, { ok: true, account: url.searchParams.get('fresh') ? await refreshAccount() : accountView() });
@@ -1368,16 +1439,18 @@ export function createHub({
         try {
           if (cdp.isConnected()) tabs = await enrichTabs();
         } catch {}
-        const profiles = (await refreshLiveUsage(listProfiles())).map((p) => (authBad.has(p.id) ? { ...p, tokenExpired: true, can_chat: false } : { ...p, can_chat: canChat(p) }));
+        const locked = !accountUserId();
+        const profiles = (await refreshLiveUsage(mine(listProfiles()))).map((p) => (authBad.has(p.id) ? { ...p, tokenExpired: true, can_chat: false } : { ...p, can_chat: canChat(p) }));
         const using = new Set();
         for (const t of tabs) { if (t.owner) using.add(t.owner); for (const c of t.collaborators || []) using.add(c); }
         for (const [id, at] of lastBrowser) if (Date.now() - at < 90_000) using.add(id);
         for (const x of state.sessions) if (x.busy && /^Chrome/.test(x.steps?.at(-1)?.text || '')) using.add(x.account);
         return sendJson(req, res, 200, {
           ...getStatus(tabs),
-          chrome_users: [...using],
+          chrome_users: locked ? [] : [...using],
           profiles,
-          feed: state.messages.slice(-100),
+          locked,
+          feed: locked ? [] : state.messages.slice(-100),
           ext_version: (() => { try { return JSON.parse(fs.readFileSync(path.join(root, 'extension', 'manifest.json'), 'utf8').replace(/^﻿/, '')).version; } catch { return ''; } })(),
           board: state.tasks.slice(-100),
           activity: audit.slice(0, 60),
@@ -1426,10 +1499,17 @@ export function createHub({
         return sendJson(req, res, 200, { ok: true, models: getModels() });
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/phone') return sendJson(req, res, 200, { ok: true, phone: phone.view() });
+
+      if (req.method === 'GET' && url.pathname === '/api/commands') {
+        const acct = url.searchParams.get('account') || '';
+        return sendJson(req, res, 200, { ok: true, commands: hiddenAcct(acct) ? [] : agentCommands(acct) });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/sessions') {
         const acct = url.searchParams.get('account') || '';
         const list = state.sessions
-          .filter((x) => !acct || x.account === acct)
+          .filter((x) => (!acct || x.account === acct) && !hiddenAcct(x.account))
           .sort((a, b) => b.updated.localeCompare(a.updated))
           .map((x) => sessionView(x));
         return sendJson(req, res, 200, { ok: true, sessions: list });
@@ -1440,7 +1520,7 @@ export function createHub({
       }
 
       if (req.method === 'GET' && url.pathname === '/api/groups') {
-        return sendJson(req, res, 200, { ok: true, groups: [...state.groups].sort((a, b) => String(b.updated).localeCompare(String(a.updated))).map((g) => groupView(g)) });
+        return sendJson(req, res, 200, { ok: true, groups: [...state.groups].filter((g) => !(g.agents || []).some((a) => hiddenAcct(a.id))).sort((a, b) => String(b.updated).localeCompare(String(a.updated))).map((g) => groupView(g)) });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/group') {
@@ -1951,6 +2031,9 @@ export function createHub({
 
       // Kapyari account (see kapyari-account.mjs): sign-in happens in the person's own browser.
       if (url.pathname === '/api/account/signin') return sendJson(req, res, 200, { ok: true, ...(await startSignIn(String(data.provider || ''))), account: accountView() });
+      if (url.pathname === '/api/phone/on') return sendJson(req, res, 200, { ok: true, phone: phone.setOn(Boolean(data.on)) });
+      if (url.pathname === '/api/phone/code') return sendJson(req, res, 200, { ok: true, phone: phone.newCode() });
+      if (url.pathname === '/api/phone/unpair') return sendJson(req, res, 200, { ok: true, phone: phone.unpair(String(data.id || '')) });
       if (url.pathname === '/api/account/cancel') { cancelSignIn(); return sendJson(req, res, 200, { ok: true, account: accountView() }); }
       if (url.pathname === '/api/account/signout') return sendJson(req, res, 200, { ok: true, account: await accountSignOut() });
       if (url.pathname === '/api/account/pull') return sendJson(req, res, 200, { ok: true, settings: await pullSettings() });
