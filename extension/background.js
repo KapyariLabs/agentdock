@@ -98,11 +98,13 @@ async function syncTabVisuals(hubTabs) {
   const existingGroups = await chrome.tabGroups.query({}).catch(() => []);
 
   for (const [chromeTabId, info] of desiredByChromeId.entries()) {
-    // Send page border overlay
+    // Send page border overlay (with the tab's zoom, so the label stays the same size on zoomed-out pages)
+    const zoom = await chrome.tabs.getZoom(chromeTabId).catch(() => 1);
     chrome.tabs
       .sendMessage(chromeTabId, {
         type: 'KAPYARI_OVERLAY',
         info: {
+          zoom,
           owner: info.owner,
           label: info.label,
           color: info.color,

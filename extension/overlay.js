@@ -27,7 +27,10 @@
     const crew = crewOf(info);
     const main = crew[0].color, second = (crew[1] || crew[0]).color;
     const wave = (c) => `inset 0 0 18px 3px ${c}aa, inset 0 0 60px 16px ${c}66, inset 0 0 150px 32px ${c}26`;
-    const key = JSON.stringify(crew);
+    // Undo the page's zoom (browser zoom and any CSS zoom the site sets) so the label is always readable.
+    const cssZoom = (parseFloat(getComputedStyle(document.documentElement).zoom) || 1);
+    const fix = 1 / Math.max(0.25, (Number(info.zoom) || 1) * cssZoom);
+    const key = JSON.stringify(crew) + fix.toFixed(3);
     if (host && key === lastKey) return;
     lastKey = key;
 
@@ -70,7 +73,7 @@
           padding: 7px 20px 7px 7px; border-radius: 999px; overflow: hidden; isolation: isolate; background: transparent; backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
           color: #d4d4da; box-shadow: 0 14px 40px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.09), 0 0 30px ${main}55;
           font: 400 15px/1.2 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif; letter-spacing: -.005em; white-space: nowrap;
-          animation: pill .7s cubic-bezier(.2,.8,.2,1) .15s both; }
+          animation: pill .7s cubic-bezier(.2,.8,.2,1) .15s both; zoom: ${fix.toFixed(3)}; }
         /* A light that runs round the edge of the label. */
         .pill::before { content: ''; position: absolute; left: 50%; top: 50%; width: 140%; aspect-ratio: 1; z-index: -2;
           background: conic-gradient(from 0deg, transparent 0 58%, ${second}00 60%, ${second} 76%, ${main} 88%, #fff 93%, transparent 95%);

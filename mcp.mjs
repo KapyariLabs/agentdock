@@ -12,6 +12,9 @@ if (!/^[a-zA-Z0-9._-]{1,64}$/.test(who)) {
   process.exit(1);
 }
 
+// One tag per running session, so two sessions on the same agent get their own Chrome tab group.
+const INST = `${process.pid.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
 const port = Number(process.env.HUB_PORT || 17440);
 const endpoint = `http://127.0.0.1:${port}`;
 const statePath = process.env.HUB_STATE || path.join(root, '.hub-state.json');
@@ -56,7 +59,7 @@ async function callHub(name, args) {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + readToken(),
     },
-    body: JSON.stringify({ who, name, args, session: process.env.AGENTDOCK_SESSION || '' }),
+    body: JSON.stringify({ who, name, args, session: process.env.AGENTDOCK_SESSION || '', inst: INST }),
     // Cards wait for the user's click, so give them up to an hour.
     signal: AbortSignal.timeout(CARD_TOOLS.has(name) ? 3_700_000 : 45_000),
   });

@@ -215,10 +215,28 @@ export function createHub({
     return next;
   }
 
+  // Two sessions on the same agent (two Claude Code windows on claude-1) get their own tab group:
+  // the first keeps the agent's name and colour, the next ones are "Claude 2", "Claude 3" in other colours.
+  const instOrder = new Map(); // owner -> [session tags, in the order they first took a tab]
+  const INST_COLORS = ['orange', 'blue', 'green', 'purple', 'pink', 'cyan', 'yellow', 'red'];
+  function claimInst(who, ctx) { return String(ctx?.session || ctx?.inst || ''); }
+  function claimLook(owner, inst) {
+    const col = getAgentColor(owner);
+    if (!inst) return col;
+    const list = instOrder.get(owner) || [];
+    if (!list.includes(inst)) { list.push(inst); instOrder.set(owner, list); }
+    const n = list.indexOf(inst) + 1;
+    const sess = state.sessions.find((y) => y.id === inst);
+    if (n === 1 && !sess) return col;
+    const others = INST_COLORS.filter((c) => c !== col.chrome);
+    const chrome = n === 1 ? col.chrome : others[(n - 2) % others.length];
+    const label = sess?.title ? `${col.short} · ${String(sess.title).slice(0, 18)}` : `${col.short} ${n}`;
+    return { hex: CHROME_COLORS[chrome] || col.hex, chrome, short: label };
+  }
   function formatClaim(targetId) {
     const c = claims.get(targetId);
     if (!c) return { mode: 'free', owner: null, collaborators: [], note: '', color: null, chrome_color: null, owner_short: null };
-    const col = getAgentColor(c.owner);
+    const col = claimLook(c.owner, c.inst || '');
     return {
       mode: c.mode,
       owner: c.owner,
@@ -229,7 +247,7 @@ export function createHub({
       chrome_color: col.chrome,
       owner_short: col.short,
       // Everyone on the tab, for the page overlay: name, colour and which AI it is.
-      crew: [c.owner, ...[...c.collaborators].filter((y) => y !== c.owner)].map((id) => { const k = getAgentColor(id); const p = listProfiles().find((y) => y.id === id); return { id, short: k.short, color: k.hex, provider: p?.provider || '' }; }),
+      crew: [c.owner, ...[...c.collaborators].filter((y) => y !== c.owner)].map((id) => { const k = id === c.owner ? col : getAgentColor(id); const p = listProfiles().find((y) => y.id === id); return { id, short: k.short, color: k.hex, provider: p?.provider || '' }; }),
     };
   }
 
@@ -349,6 +367,7 @@ export function createHub({
         const next = {
           mode,
           owner: mode === 'exclusive' ? who : existing?.owner || who,
+          inst: mode === 'exclusive' || !existing ? claimInst(who, ctx) : existing.inst || '',
           collaborators,
           note: args.note ?? existing?.note ?? '',
           updated: new Date().toISOString(),
@@ -385,6 +404,7 @@ export function createHub({
           claims.set(created.target_id, {
             mode: claimMode,
             owner: who,
+            inst: claimInst(who, ctx),
             collaborators: new Set([who]),
             note: args.note || '',
             updated: new Date().toISOString(),
@@ -2088,7 +2108,7 @@ export function createHub({
         if (!/^[a-zA-Z0-9._-]{1,64}$/.test(who)) {
           throw new Error('Invalid agent id (use letters, numbers, -, _, .)');
         }
-        const result = await callTool(who, data.name, data.args || {}, { session: String(data.session || '') });
+        const result = await callTool(who, data.name, data.args || {}, { session: String(data.session || ''), inst: String(data.inst || '').slice(0, 40) });
         return sendJson(req, res, 200, { result });
       }
 
