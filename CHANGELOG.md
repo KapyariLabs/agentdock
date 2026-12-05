@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Tabs an agent is using keep the pulsing edge glow but lose the moving lines round the edge, and the "controlling this tab" label shows the agent logo properly.
+- Tabs an agent is using have a softer pulsing edge glow, the moving lines round the page edge are gone (a light now runs round the label instead), and the "controlling this tab" label shows the agent logo properly.
 - Chrome side panel 2.0: looks like the app, opens straight away from its last state, and shows chats and group chats in one list. Group chats are the same ones as in the app and on the phone. New chat starts from the model the agent used last; a new group chat starts with the agents from your last group.
 - The Gemini logo shows again (it was blank where it appeared more than once).
 - New screenshots and an animated start screen in the README.

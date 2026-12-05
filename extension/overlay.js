@@ -26,7 +26,7 @@
 
     const crew = crewOf(info);
     const main = crew[0].color, second = (crew[1] || crew[0]).color;
-    const wave = (c) => `inset 0 0 26px 6px ${c}, inset 0 0 80px 26px ${c}aa, inset 0 0 200px 50px ${c}40`;
+    const wave = (c) => `inset 0 0 18px 3px ${c}aa, inset 0 0 60px 16px ${c}66, inset 0 0 150px 32px ${c}26`;
     const key = JSON.stringify(crew);
     if (host && key === lastKey) return;
     lastKey = key;
@@ -63,14 +63,20 @@
         .wave { position: absolute; inset: 0; opacity: 0; animation: wave 3.2s cubic-bezier(.3,.1,.3,1) infinite; }
         .w1 { box-shadow: ${wave(main)}; }
         .w2 { box-shadow: ${wave(second)}; animation-delay: 1.6s; }
-        @keyframes wave { 0% { opacity: 0; } 16% { opacity: .9; } 100% { opacity: 0; } }
+        @keyframes wave { 0% { opacity: 0; } 16% { opacity: .55; } 100% { opacity: 0; } }
 
         /* Who is in control. */
         .pill { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 12px;
-          padding: 7px 20px 7px 7px; border-radius: 999px; background: rgba(10,10,13,.88); backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
+          padding: 7px 20px 7px 7px; border-radius: 999px; overflow: hidden; isolation: isolate; background: transparent; backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
           color: #d4d4da; box-shadow: 0 14px 40px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.09), 0 0 30px ${main}55;
           font: 400 15px/1.2 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif; letter-spacing: -.005em; white-space: nowrap;
           animation: pill .7s cubic-bezier(.2,.8,.2,1) .15s both; }
+        /* A light that runs round the edge of the label. */
+        .pill::before { content: ''; position: absolute; left: 50%; top: 50%; width: 140%; aspect-ratio: 1; z-index: -2;
+          background: conic-gradient(from 0deg, transparent 0 58%, ${second}00 60%, ${second} 76%, ${main} 88%, #fff 93%, transparent 95%);
+          transform: translate(-50%, -50%); animation: spin 3s linear infinite; }
+        .pill::after { content: ''; position: absolute; inset: 2px; border-radius: 999px; z-index: -1; background: rgba(10,10,13,.93); }
+        @keyframes spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
         .pill b { color: #fff; font-weight: 650; }
         @keyframes pill { from { opacity: 0; transform: translate(-50%, 14px) scale(.96); } to { opacity: 1; transform: translateX(-50%); } }
         .badges { display: flex; align-items: center; }
@@ -79,7 +85,7 @@
         .badge svg { display: block; width: 20px; height: 20px; max-width: 20px; max-height: 20px; margin: 0; flex: none; }
         .badge b { font: 700 15px/1 system-ui, sans-serif; }
         .badge.more { background: #3a3a42; font: 650 12.5px/1 system-ui, sans-serif; }
-        @media (prefers-reduced-motion: reduce) { .wrap, .pill, .wave { animation: none; } .w1 { opacity: .6; } }
+        @media (prefers-reduced-motion: reduce) { .wrap, .pill, .pill::before, .wave { animation: none; } .w1 { opacity: .4; } }
       </style>
       <div class="wrap">
         <div class="base"></div><div class="wave w1"></div><div class="wave w2"></div>
