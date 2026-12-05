@@ -79,6 +79,7 @@ async function syncTabVisuals(hubTabs) {
         chromeColor: ht.chrome_color || 'blue',
         mode: ht.mode,
         collaborators: ht.collaborators || [],
+        crew: ht.crew || [],
         windowId: match.windowId,
       });
     }
@@ -107,6 +108,7 @@ async function syncTabVisuals(hubTabs) {
           color: info.color,
           mode: info.mode,
           collaborators: info.collaborators,
+          crew: info.crew,
         },
       })
       .catch(() => {});

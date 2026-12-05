@@ -8,7 +8,7 @@ import { validate } from './tools.mjs';
 import { pluginList, setPlugin } from './plugins.mjs';
 import { runWebChat, builtinChatReady, chatPageIds } from './webchat.mjs';
 import { extraCatalog, addExtra, setupExtra, updateExtra } from './extra-agents.mjs';
-import { ChromeCDP, useBuiltinBrowser, builtinBrowserPort, setBrowserOrder, activePortFile } from './cdp.mjs';
+import { ChromeCDP, useBuiltinBrowser, builtinBrowserPort, setBrowserOrder, activePortFile, unlinkKeeper } from './cdp.mjs';
 import { installFeatures } from './features.mjs';
 import { installPhone } from './phone.mjs';
 import { accountView, accountUserId, startSignIn, cancelSignIn, refresh as refreshAccount, signOut as accountSignOut, pullSettings, pushSettings } from './kapyari-account.mjs';
@@ -228,6 +228,8 @@ export function createHub({
       color: col.hex,
       chrome_color: col.chrome,
       owner_short: col.short,
+      // Everyone on the tab, for the page overlay: name, colour and which AI it is.
+      crew: [c.owner, ...[...c.collaborators].filter((y) => y !== c.owner)].map((id) => { const k = getAgentColor(id); const p = listProfiles().find((y) => y.id === id); return { id, short: k.short, color: k.hex, provider: p?.provider || '' }; }),
     };
   }
 
@@ -956,10 +958,14 @@ export function createHub({
     // ChatGPT mode runs on chatgpt.com; Claude Chat runs Claude Code on this PC, just without file changes.
     // Picture requests in a Codex chat go to ChatGPT (signed in with the same plan): pictures there use the
     // ChatGPT allowance, not Codex's, and come out better. Turn off in Settings (pictureRoute: false).
-    const picAsk = /(make|create|draw|generate|design|render|paint|sketch)[^.?!]{0,60}(image|picture|photo|logo|icon|illustration|wallpaper|banner|artwork|art|drawing|mock-?up|poster|thumbnail)s?/i.test(text || '')
-      && !/(save (it )?(to|in|as)|folder|repo|project|file|.png|.jpe?g|.svg|code|css|html|component)/i.test(text || '');
+    const picAsk = (/\b(ma?ke?|mak|create|draw|generate|design|render|paint|sketch|need|want|give me|do me|show me|gimme)\b[^.?!]{0,80}\b(image|picture|pic|photo|logo|icon|illustration|wallpaper|banner|artwork|art|drawing|mock-?up|poster|thumbnail|concept ?s?h?e+te?|concepts)s?\b/i.test(text || '')
+      || (x.picAt && Date.now() - x.picAt < 15 * 60_000 && String(text || '').length < 240)
+      || (/\b(hd|high[- ]?res|bigger|larger|4k)\s+(copy|copt|version|one)\b/i.test(text || '') && x.messages.slice(-4).some((m) => m.images?.length || /generated_images|\.png/i.test(m.text || ''))))
+      && !/\b(save (it )?(to|in|as)|folder|repo|project file|in the project|\.png|\.jpe?g|\.svg|code|css|html|component)\b/i.test(text || '');
     const routedPic = prov === 'codex' && x.mode !== 'chat' && !x.work && state.settings.pictureRoute !== false && picAsk && !files.length;
-    if (routedPic) x.messages.push({ role: 'note', text: 'Picture request: sent to ChatGPT, so it uses your ChatGPT allowance, not Codex.', time: new Date().toISOString() });
+    const picBefore = Boolean(x.picAt);
+    if (routedPic) x.picAt = Date.now(); else if (!picAsk) x.picAt = 0;
+    if (routedPic && !picBefore) x.messages.push({ role: 'note', text: 'Picture request: sent to ChatGPT, so it uses your ChatGPT allowance, not Codex.', time: new Date().toISOString() });
     const web = routedPic || (x.mode === 'chat' && prov === 'codex') || (prof?.extra && prof.kind === 'web');
     const talkOnly = x.mode === 'chat' && prov === 'claude';
     let builtinWeb = false;
@@ -969,6 +975,8 @@ export function createHub({
     const line = (m) => `${m.role === 'user' ? 'User' : who(m.account || acct)}: ${m.text}`;
     const NL2 = '\n\n';
     let prompt = extraContext ? extraContext + NL2 + text : text;
+    // A picture request that stays with the agent: make it straight away instead of reading rules, skills and art folders first.
+    if (picAsk && !routedPic) prompt = '[AgentDock: this is a picture request. Make the picture now with your image tool. Do not read project files, rules, skills or art libraries first unless the message asks for that.]' + NL2 + prompt;
     if (files.length) prompt += NL2 + '[The user attached ' + (files.length === 1 ? 'this' : 'these') + ' — open and use ' + (files.length === 1 ? 'it' : 'them') + ':\n' + files.map((f) => (fs.statSync(f).isDirectory() ? 'Folder: ' : 'File: ') + f).join('\n') + ']';
     const proj = projectOf(x);
     if (proj && !x.clis[key]) prompt = `You are working in the project "${proj.name}"${projFolders(proj).length ? ` (folders: ${projFolders(proj).join(', ')})` : ''}.` + (proj.notes ? NL2 + 'Project notes from the user:' + NL2 + proj.notes : '') + (memoryBlock(proj) ? NL2 + memoryBlock(proj) : '') + NL2 + MEMORY_HOWTO + NL2 + '---' + NL2 + prompt;
@@ -1108,7 +1116,8 @@ export function createHub({
           setTimeout(() => {
             if (x.busy || !x.queue?.length) return;
             const q = x.queue.shift();
-            try { sendInSession(x, q.text, '', q.images, { files: q.files }); }
+            const steerNote = q.steer ? "The user stopped your last reply part-way to send this. Take it into account and carry on from where you were; don't start over unless he asks." : '';
+            try { sendInSession(x, q.text, steerNote, q.images, { files: q.files }); }
             catch (e) { x.messages.push({ role: 'error', text: 'Queued message failed: ' + e.message, time: new Date().toISOString() }); saveState(); }
           }, 400);
         }
@@ -1137,7 +1146,7 @@ export function createHub({
   const groupView = (g, full = false) => {
     const run = groupRuns.get(g.id);
     return {
-      id: g.id, title: g.title, agents: g.agents, mode: g.mode, replies: g.replies, lead: g.lead, work: Boolean(g.work), project: g.project || '',
+      id: g.id, title: g.title, archived: Boolean(g.archived), agents: g.agents, mode: g.mode, replies: g.replies, lead: g.lead, work: Boolean(g.work), project: g.project || '',
       created: g.created, updated: g.updated, count: g.messages.length, last: g.messages.at(-1)?.text?.slice(0, 90) || '',
       busy: Boolean(run?.running), run: run ? { running: run.running, turn: run.turn, maxTurns: run.maxTurns, speaking: run.speaking, status: Object.fromEntries(Object.entries(run.status).map(([k, v]) => [k, { state: v.state, step: v.step, since: v.since }])) } : null,
       ...(full ? { messages: g.messages.slice(-300) } : {}),
@@ -1473,6 +1482,12 @@ export function createHub({
         return sendJson(req, res, 200, { ok: true, ...pluginList() });
       }
 
+      // Phone: the Coordinator's own settings only (the phone can't reach /api/settings).
+      if (req.method === 'GET' && url.pathname === '/api/coordinator') {
+        const c = coordCfg(), cs = coordSession();
+        return sendJson(req, res, 200, { ok: true, coordinator: { on: c.on === true, watch: c.watch === true, account: c.account || '', model: c.model || '', effort: c.effort || '', memAccount: c.memAccount || '', memModel: c.memModel || '', sessionId: cs ? cs.id : '' } });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/settings') {
         return sendJson(req, res, 200, { ok: true, settings: state.settings, projects: state.projects });
       }
@@ -1585,6 +1600,18 @@ export function createHub({
         return sendJson(req, res, 200, { ok: true, session: sessionView(x, true) });
       }
 
+      if (url.pathname === '/api/coordinator/settings') {
+        const d = data || {}, c = { ...coordCfg() };
+        if ('on' in d) c.on = d.on === true;
+        if ('watch' in d) c.watch = d.watch === true;
+        for (const k of ['account', 'model', 'effort', 'memAccount', 'memModel']) if (typeof d[k] === 'string') c[k] = d[k].slice(0, 80);
+        state.settings.coordinator = c;
+        const cs = coordSession();
+        if (cs && c.account && !cs.busy) { cs.account = c.account; cs.model = c.model || ''; cs.effort = c.effort || ''; }
+        saveState();
+        return sendJson(req, res, 200, { ok: true });
+      }
+
       if (url.pathname === '/api/coordinator/open') {
         const c = coordCfg();
         const p = listProfiles().find((y) => y.id === c.account);
@@ -1610,8 +1637,10 @@ export function createHub({
         if (x.busy) {
           // Still working: queue it (default), or stop the current reply and send this straight after.
           if (!Array.isArray(x.queue)) x.queue = [];
-          const item = { id: Math.random().toString(36).slice(2, 10), text, images: Array.isArray(data.images) ? data.images : [], files: Array.isArray(data.files) ? data.files : [] };
-          if (data.now) { x.queue.unshift(item); interruptSession(x); } else x.queue.push(item);
+          // Phone sends steer by default (no queue view there).
+          const now = data.now === true || (data.now === undefined && req.headers['x-agentdock-phone'] === '1');
+          const item = { id: Math.random().toString(36).slice(2, 10), text, images: Array.isArray(data.images) ? data.images : [], files: Array.isArray(data.files) ? data.files : [], ...(now ? { steer: true } : {}) };
+          if (now) { x.queue.unshift(item); interruptSession(x); } else x.queue.push(item);
           saveState();
           return sendJson(req, res, 200, { ok: true, queued: true, session: sessionView(x, true) });
         }
@@ -1628,7 +1657,7 @@ export function createHub({
         else if (data.op === 'remove') x.queue.splice(qi, 1);
         else if (data.op === 'now') {
           const [q] = x.queue.splice(qi, 1);
-          if (x.busy) { x.queue.unshift(q); interruptSession(x); }
+          if (x.busy) { q.steer = true; x.queue.unshift(q); interruptSession(x); }
           else sendInSession(x, q.text, '', q.images, { files: q.files });
         }
         saveState();
@@ -1969,6 +1998,12 @@ export function createHub({
         })().catch(() => {});
         return sendJson(req, res, 200, { ok: true, message: m, group: groupView(g) });
       }
+      if (url.pathname === '/api/groups/archive') {
+        const g = findGroup(String(data.id || ''));
+        g.archived = data.archived !== false;
+        saveState();
+        return sendJson(req, res, 200, { ok: true, group: groupView(g) });
+      }
       if (url.pathname === '/api/groups/stop') {
         const run = groupRuns.get(String(data.id || ''));
         if (run) { run.stop = true; try { run.killAll?.(); } catch {} }
@@ -2032,6 +2067,7 @@ export function createHub({
       // Kapyari account (see kapyari-account.mjs): sign-in happens in the person's own browser.
       if (url.pathname === '/api/account/signin') return sendJson(req, res, 200, { ok: true, ...(await startSignIn(String(data.provider || ''))), account: accountView() });
       if (url.pathname === '/api/phone/on') return sendJson(req, res, 200, { ok: true, phone: phone.setOn(Boolean(data.on)) });
+      if (url.pathname === '/api/phone/away') return sendJson(req, res, 200, { ok: true, phone: phone.setAway(Boolean(data.on)) });
       if (url.pathname === '/api/phone/code') return sendJson(req, res, 200, { ok: true, phone: phone.newCode() });
       if (url.pathname === '/api/phone/unpair') return sendJson(req, res, 200, { ok: true, phone: phone.unpair(String(data.id || '')) });
       if (url.pathname === '/api/account/cancel') { cancelSignIn(); return sendJson(req, res, 200, { ok: true, account: accountView() }); }
@@ -2042,6 +2078,7 @@ export function createHub({
       if (url.pathname === '/api/chrome/disconnect') {
         state.settings.chromeKeep = false; saveState();
         cdp.disconnect(); cdp.autoBlocked = true;
+        await unlinkKeeper();
         logEvent('dashboard', 'Chrome disconnected', '');
         return sendJson(req, res, 200, { ok: true, chrome: cdp.info() });
       }
@@ -2072,6 +2109,8 @@ export function createHub({
       return new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(port, '127.0.0.1', () => {
+          // A hub start means a new Chrome link, so Chrome asks Allow once. Logged so restarts are easy to spot.
+          try { fs.appendFileSync(path.join(root, 'chrome-link.log'), new Date().toISOString() + ' [hub ' + process.pid + '] hub started' + String.fromCharCode(10)); } catch {}
           autoLinkChrome();
           resolve({ port, token: state.token });
         });

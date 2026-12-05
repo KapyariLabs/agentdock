@@ -99,7 +99,7 @@ function findClaudeExeSlow() {
 
 let codexExeCache = null, codexExeAt = 0;
 function findCodexExe() {
-  if (codexExeCache && (codexExeCache === 'codex' ? Date.now() - codexExeAt < 300_000 : fs.existsSync(codexExeCache))) return codexExeCache;
+  if (codexExeCache && (codexExeCache === 'codex' ? Date.now() - codexExeAt < 20_000 : fs.existsSync(codexExeCache))) return codexExeCache;
   codexExeCache = findCodexExeSlow(); codexExeAt = Date.now();
   return codexExeCache;
 }
@@ -108,7 +108,7 @@ function findCodexExeSlow() {
   try {
     const loc = execSync(
       'powershell -NoProfile -Command "(Get-AppxPackage OpenAI.Codex | Select-Object -First 1).InstallLocation"',
-      { encoding: 'utf8', timeout: 4000, windowsHide: true }
+      { encoding: 'utf8', timeout: 15000, windowsHide: true }
     ).trim();
     if (loc) {
       const exe = path.join(loc, 'app', 'resources', 'codex.exe');

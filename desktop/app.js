@@ -58,7 +58,7 @@
     conf: { messages: [], typing: [], run: {} },
     view: store.get('view', 'chat'), curId: store.get('cur', null), cur: null, agentId: null,
     draft: { work: false, cwd: '', ...store.get('pick', {}) },
-    prefs: { panelOnStart: true, bg: 'full', textSize: 'normal', sound: true, enterSends: true, busySend: 'queue', stepsOpen: false, newWork: false, newCwd: '', theme: 'dark', lessMotion: false, ...store.get('prefs', {}) },
+    prefs: { panelOnStart: true, bg: 'full', textSize: 'normal', sound: true, enterSends: true, busyMode: 'now', stepsOpen: false, newWork: false, newCwd: '', theme: 'dark', lessMotion: false, ...store.get('prefs', {}) },
     hubSettings: { autoCompact: 0 },
     plugins: null, plugAgents: [], plugCat: 'All', plugQ: '', plugOpen: null, plugBusy: '',
     q: '', showArchived: false, hubDown: false,
@@ -420,6 +420,15 @@
       <span class="acts"><button data-rm="arch|${esc(x.id)}" title="${x.archived ? 'Move back from archive' : 'Archive'}" type="button">${x.archived ? I.unarchive : I.archive}</button><button data-rowmenu="c|${esc(x.id)}" title="More" type="button">${I.vmore}</button></span>
     </div>`;
   }
+  // Archive or bring back a chat or group. Archiving the one that's open closes it (back to a new chat).
+  async function archiveItem(kind, id, on) {
+    if (!kind) return;
+    try { await api(kind === 'c' ? '/api/session/archive' : '/api/groups/archive', { id, archived: on }); } catch (er) { return toast(er.message, true); }
+    toast(on ? 'Archived.' : 'Moved back from archive.');
+    await loadSessions(); await loadGroups();
+    if (on && kind === 'c' && S.curId === id) { store.set('cur', null); if (S.view === 'chat') return go('chat', { curId: null }); S.curId = null; S.cur = null; }
+    if (on && kind === 'g' && S.groupId === id) { store.set('groupId', null); if (S.view === 'group') return go('chat', { curId: null }); S.groupId = null; S.group = null; }
+  }
   // Overlapping faces, one per agent, each stepping a little to the right (Teams-style).
   function facePile(ids, max = 4, cls = 'xs') {
     const shown = ids.slice(0, max);
@@ -432,14 +441,14 @@
     return `<div class="row grp${S.view === 'group' && S.groupId === g.id ? ' on' : ''}${S.sel.has(g.id) ? ' picked' : ''}" data-open-group="${esc(g.id)}" draggable="true">
       ${selPic(g.id, faces)}
       <span class="rt" title="Group · ${esc(live ? nameFor(g.run.speaking) + ' is talking' : ago(g.updated))}"><span class="rl">${esc(g.title || 'Group chat')}</span></span>${live ? '<span class="r-busy"></span>' : ''}
-      <span class="acts"><button data-pin="${esc(g.id)}" title="${isPinned(g.id) ? 'Unpin' : 'Pin'}" type="button" class="${isPinned(g.id) ? 'on' : ''}">${I.pin}</button><button data-rowmenu="g|${esc(g.id)}" title="More" type="button">${I.vmore}</button></span>
+      <span class="acts"><button data-rm="arch|${esc(g.id)}" title="${g.archived ? 'Move back from archive' : 'Archive'}" type="button">${g.archived ? I.unarchive : I.archive}</button><button data-rowmenu="g|${esc(g.id)}" title="More" type="button">${I.vmore}</button></span>
     </div>`;
   }
   const itemRow = (it) => (it.g ? groupRow(it.g) : chatRow(it.x));
   function sideItems() {
     const q = S.q.toLowerCase();
     const list = S.sessions.filter((x) => !x.coord && Boolean(x.archived) === S.showArchived && (!q || (x.title + ' ' + x.last + ' ' + nameFor(x.account) + ' ' + (projectById(x.project)?.name || '')).toLowerCase().includes(q)));
-    const groups = S.showArchived ? [] : S.groups.filter((g) => !q || (g.title + ' ' + g.last + ' ' + g.agents.map((a) => nameFor(a.id)).join(' ')).toLowerCase().includes(q));
+    const groups = S.groups.filter((g) => Boolean(g.archived) === S.showArchived).filter((g) => !q || (g.title + ' ' + g.last + ' ' + g.agents.map((a) => nameFor(a.id)).join(' ')).toLowerCase().includes(q));
     return [...list.map((x) => ({ x, id: x.id, busy: x.busy, when: x.updated })), ...groups.map((g) => ({ g, id: g.id, busy: g.run?.running, when: g.updated }))]
       .sort((a, b) => (b.busy ? 1 : 0) - (a.busy ? 1 : 0) || String(b.when).localeCompare(String(a.when)));
   }
@@ -472,7 +481,7 @@
     html += rest.slice(0, S.sideLimit).map(itemRow).join('');
     if (rest.length > S.sideLimit) html += `<button class="more-line" data-more type="button">Show more (${rest.length - S.sideLimit})</button>`;
     if (!items.length) html = `<div class="list-empty">${q ? 'No chats match.' : S.showArchived ? 'Nothing archived.' : 'No chats yet. Start one with New chat.'}</div>`;
-    const archCount = S.sessions.filter((x) => x.archived).length;
+    const archCount = S.sessions.filter((x) => x.archived).length + S.groups.filter((g) => g.archived).length;
     html += `<div class="list-foot">${!S.showArchived ? `<button class="arch-line" data-new-folder type="button">${I.plus}New folder</button>` : ''}${archCount || S.showArchived ? `<button class="arch-line" data-toggle-arch type="button">${S.showArchived ? '← Back to chats' : `Archived (${archCount})`}</button>` : ''}</div>`;
     put($('chat-list'), html);
     for (const id of [...S.sel]) if (!S.sessions.some((x) => x.id === id) && !S.groups.some((g) => g.id === id)) S.sel.delete(id);
@@ -554,7 +563,7 @@
       <div class="ctl">
         <button class="ctl-btn icon" data-attach type="button" title="Attach files, pictures or a folder">${I.plus}</button>
         <span class="grow"></span>
-        ${busy ? `<button class="send stop" data-stop type="button" title="Stop">${I.stop}</button><button class="send" data-send type="button" title="${S.prefs.busySend === 'now' ? 'Send now (stops the current reply)' : 'Queue (sends when this reply is done)'}">${I.send}</button>` : `<button class="send" data-send type="button" title="Send (Enter)">${I.send}</button>`}
+        ${busy ? `<button class="send stop" data-stop type="button" title="Stop">${I.stop}</button><button class="send" data-send type="button" title="${S.prefs.busyMode === 'now' ? 'Steer (stops this reply, agent carries on with your message)' : 'Queue (sends when this reply is done)'}">${I.send}</button>` : `<button class="send" data-send type="button" title="Send (Enter)">${I.send}</button>`}
       </div>
       <div class="drop-hint">Drop files to attach</div></div>
       ${opts.group ? '' : `<div class="under">
@@ -900,7 +909,8 @@
       }
       const p = profile(m.account || x.account);
       const meta = [modelLabel(p?.provider, m.model), m.efficient ? 'Efficiency mode' : ''].filter(Boolean).join(' · ');
-      const who = `<div class="who">${av(p, 'sm')}<span class="wn" style="color:${colorOf(p)}">${esc(nameFor(m.account || x.account))}</span>${m.review ? '<span class="wtag rev">Second opinion</span>' : ''}${meta ? `<span class="wm">${esc(meta)}</span>` : ''}</div>`;
+      // One-agent chat: no name/icon above replies; only show it when another agent answered (e.g. a second opinion).
+      const who = !(m.review || (m.account && m.account !== x.account)) ? '' : `<div class="who">${av(p, 'sm')}<span class="wn" style="color:${colorOf(p)}">${esc(nameFor(m.account || x.account))}</span>${m.review ? '<span class="wtag rev">Second opinion</span>' : ''}${meta ? `<span class="wm">${esc(meta)}</span>` : ''}</div>`;
       if (m.role === 'error') {
         const f = friendlyError(m.text);
         const st = m.steps?.length ? stepsBlock(x.id + ':' + m.__i, m.steps, `${m.steps.length} step${m.steps.length > 1 ? 's' : ''} before it stopped`) : '';
@@ -922,7 +932,7 @@
       const lastT = steps.length ? stepText(steps.at(-1)) : '';
       const now = liveLine(x, steps, lastT);
       const head = `<b class="shim">${esc(now.title)}</b><span class="t">${x.busySince ? dur(Date.now() - x.busySince) : ''}</span>${now.sub ? `<span class="cur">${esc(now.sub)}</span>` : ''}`;
-      html += `<div class="msg live-msg" data-key="live"><div class="who">${av(p, 'sm')}<span class="wn" style="color:${colorOf(p)}">${esc(nameOf(p))}</span></div>
+      html += `<div class="msg live-msg" data-key="live">
         ${planHtml(x.plan, true)}
         ${steps.length ? stepsBlock('live:' + x.id, steps, head, true) : `<div class="live"><div class="now"><span class="ad-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${head}</div></div>`}
         ${(x.asks || []).map(cardHtml).join('')}
@@ -1073,7 +1083,7 @@
     const sc = $('scroll');
     const near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
     if (put($('thread'), threadHtml(x)) && (near || sc.__stick)) { sc.scrollTop = sc.scrollHeight; sc.__stick = false; }
-    put($('comp'), composer({ key: x.id, busy: x.busy, queue: x.queue, placeholder: x.busy ? (S.prefs.busySend === 'now' ? `${nameFor(x.account)} is working… a new message stops it and goes now` : `${nameFor(x.account)} is working… type to queue the next message`) : 'Message', fine: x.coord ? `Coordinator: ${esc(nameFor(x.account))} can see, message, stop and start your other chats.` : x.mode === 'chat' && profile(x.account)?.provider === 'codex' ? `ChatGPT mode: ${esc(nameFor(x.account))} answers on chatgpt.com inside AgentDock.` : x.mode === 'chat' && profile(x.account)?.provider === 'claude' ? `Claude Chat: ${esc(nameFor(x.account))} just talks and won’t change files.` : x.work ? `${esc(nameFor(x.account))} can edit files, run commands and use Chrome${projFolders(projectById(x.project)).length ? ` in ${esc(projectById(x.project).name)}’s folders` : ' in your allowed folders'}.` : '' }));
+    put($('comp'), composer({ key: x.id, busy: x.busy, queue: x.queue, placeholder: x.busy ? (S.prefs.busyMode === 'now' ? `${nameFor(x.account)} is working… type to steer it` : `${nameFor(x.account)} is working… type to queue the next message`) : 'Message', fine: x.coord ? `Coordinator: ${esc(nameFor(x.account))} can see, message, stop and start your other chats.` : x.mode === 'chat' && profile(x.account)?.provider === 'codex' ? `ChatGPT mode: ${esc(nameFor(x.account))} answers on chatgpt.com inside AgentDock.` : x.mode === 'chat' && profile(x.account)?.provider === 'claude' ? `Claude Chat: ${esc(nameFor(x.account))} just talks and won’t change files.` : x.work ? `${esc(nameFor(x.account))} can edit files, run commands and use Chrome${projFolders(projectById(x.project)).length ? ` in ${esc(projectById(x.project).name)}’s folders` : ' in your allowed folders'}.` : '' }));
     fitInput();
   }
 
@@ -2204,6 +2214,7 @@
     const t = (q) => e.target.closest?.(q);
     let el;
     if (t('[data-phone-on]')) { e.preventDefault(); e.stopPropagation(); try { S.phone = (await api('/api/phone/on', { on: !S.phone?.on })).phone; } catch (er) { toast(er.message, true); } return render(); }
+    if (t('[data-phone-away]')) { e.preventDefault(); e.stopPropagation(); try { S.phone = (await api('/api/phone/away', { on: !S.phone?.away })).phone; } catch (er) { toast(er.message, true); } return render(); }
     if (t('[data-phone-code]')) { e.preventDefault(); e.stopPropagation(); try { S.phone = (await api('/api/phone/code', {})).phone; } catch (er) { toast(er.message, true); } return render(); }
     if ((el = t('[data-phone-unpair]'))) { e.preventDefault(); e.stopPropagation(); if (!(await ask('Remove this phone?', 'It stops working with this PC until you pair it again.', 'Remove'))) return; try { S.phone = (await api('/api/phone/unpair', { id: el.dataset.phoneUnpair })).phone; } catch (er) { toast(er.message, true); } return render(); }
   }, true);
@@ -2355,7 +2366,7 @@
       <div class="sgroup"><h4>Chats</h4>
         ${setRow('Auto-compact', 'When a chat gets this long, the agent writes a summary and carries on from it.', seg('autoCompact', [[0, 'Off'], [250000, '250K'], [500000, '500K'], [1000000, '1M']], true))}
         ${setRow('Enter sends', 'Off: Ctrl+Enter sends, Enter adds a new line.', sw('enterSends'))}
-        ${setRow('Messages while an agent is working', 'Queue: they wait and go one after another. Send now: stops the current reply and sends straight away. Each queued message also has its own Send now button.', seg('busySend', [['queue', 'Queue'], ['now', 'Send now']]))}
+        ${setRow('Messages while an agent is working', 'Steer: a new message stops the current reply and the agent carries on with it in mind. Queue: messages wait and go one after another.', seg('busyMode', [['now', 'Steer'], ['queue', 'Queue']]))}
         ${setRow('Open work steps', 'Show every step a reply took, not folded up.', sw('stepsOpen'))}
         ${setRow('Open the side panel when a chat starts', '', sw('panelOnStart'))}
         ${setRow('Chime when a reply is ready', '', sw('sound'))}
@@ -2416,8 +2427,9 @@
       if (!ph) loadPhone();
       const left = ph?.code ? Math.max(0, Math.round((new Date(ph.code.until) - Date.now()) / 1000)) : 0;
       body = `<div class="sgroup"><h4>AgentDock on your phone</h4>
-        <p class="co-intro">Chat with your agents from your phone while this PC is on. The phone connects over your home Wi-Fi; nothing goes through the internet.</p>
+        <p class="co-intro">Chat with your agents from your phone while this PC is on. At home the phone talks to this PC over Wi-Fi. Away from home it goes through kapyarilabs.com, locked so only your phone and this PC can read it.</p>
         ${setRow('Let my phone connect', ph?.error ? esc(ph.error) : ph?.on ? (ph.running ? 'On. Phones on the same Wi-Fi can find this PC.' : 'Starting…') : 'Off. Phones can\'t reach this PC.', swHub(ph?.on, 'data-phone-on'))}
+        ${ph?.on ? setRow('Use it away from home', !ph.away ? 'Off. The phone only works on the same Wi-Fi as this PC.' : !ph.devices?.length ? 'On once a phone is paired.' : ph.relay?.ok ? 'On. Your phone can reach this PC from anywhere.' : ph.relay?.error ? 'Can\'t reach kapyarilabs.com right now. Wi-Fi still works.' : 'Connecting…', swHub(ph.away, 'data-phone-away')) : ''}
         ${ph?.on ? setRow('Pair a phone', ph.code ? `Type this code in the AgentDock app. It works for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.` : 'Open the AgentDock app on your phone, pick this PC, then type the code shown here.', ph.code ? `<span class="ph-code">${esc(ph.code.value.slice(0, 3))} ${esc(ph.code.value.slice(3))}</span>` : '<button class="btn sm" data-phone-code type="button">Show a code</button>') : ''}
       </div>
       ${ph?.devices?.length ? `<div class="sgroup"><h4>Paired phones</h4>${ph.devices.map((d) => setRow(esc(d.name), 'Last used ' + esc(ago(d.last)), `<button class="btn sm danger" data-phone-unpair="${esc(d.id)}" type="button">Remove</button>`)).join('')}</div>` : ''}`;
@@ -2795,7 +2807,7 @@
     });
   }
   /* ---------- Ctrl K: search everything ---------- */
-  const APP_VERSION = '1.8.0';
+  const APP_VERSION = '1.8.2';
   S.cmd = { q: '', i: 0, hits: [], msgHits: [], timer: null };
   function cmdActions() {
     return [
@@ -2984,7 +2996,10 @@
         toast(`Deleted ${ids.length}.`);
       } else {
         for (const id of chats) await api('/api/session/archive', { id, archived: !S.showArchived }).catch(() => {});
-        toast(`${S.showArchived ? 'Moved back' : 'Archived'} ${chats.length}${groups.length ? ` (group chats can't be archived)` : ''}.`);
+        for (const id of groups) await api('/api/groups/archive', { id, archived: !S.showArchived }).catch(() => {});
+        if (!S.showArchived && chats.includes(S.curId)) { S.curId = null; S.cur = null; store.set('cur', null); }
+        if (!S.showArchived && groups.includes(S.groupId)) { S.groupId = null; S.group = null; store.set('groupId', null); if (S.view === 'group') S.view = 'chat'; }
+        toast(`${S.showArchived ? 'Moved back' : 'Archived'} ${chats.length + groups.length}.`);
       }
       S.sel.clear(); await loadSessions(); await loadGroups(); render(); return true;
     }
@@ -3001,7 +3016,7 @@
       if (kind === 'f') { openMenu(el, `<button class="mi" data-rm="frename|${esc(id)}" type="button"><span class="ml"><b>Rename folder</b></span></button><button class="mi danger" data-rm="fdel|${esc(id)}" type="button"><span class="ml"><b>Delete folder</b><small>The chats in it stay.</small></span></button>`); return true; }
       const pinned = isPinned(id);
       const folders = UI().folders || [];
-      const x = kind === 'c' ? S.sessions.find((y) => y.id === id) : null;
+      const x = kind === 'c' ? S.sessions.find((y) => y.id === id) : S.groups.find((y) => y.id === id) || null;
       openMenu(el, `<button class="mi" data-rm="pin|${kind}|${esc(id)}" type="button"><span class="ml"><b>${pinned ? 'Unpin' : 'Pin to the top'}</b></span></button>
         ${folders.length ? `<div class="mh">Move to folder</div>${folders.map((f) => `<button class="mi${folderOf(id) === f.id ? ' on' : ''}" data-rm="move|${esc(id)}|${esc(f.id)}" type="button"><span class="ml"><b>${esc(f.name)}</b></span>${I.tick}</button>`).join('')}${folderOf(id) ? `<button class="mi" data-rm="move|${esc(id)}|" type="button"><span class="ml"><b>Take out of folder</b></span></button>` : ''}` : ''}
         <button class="mi" data-rm="newfolder|${esc(id)}" type="button"><span class="ml"><b>New folder with this chat</b></span></button>
@@ -3024,7 +3039,7 @@
         const name = await askText('Rename', 'New name', cur || '');
         if (name) { try { if (a === 'c') await api('/api/session/rename', { id: b, title: name }); else await api('/api/groups/update', { id: b, title: name }); } catch (er) { toast(er.message, true); } await loadSessions(); await loadGroups(); }
       }
-      if (op === 'arch') { const x = S.sessions.find((y) => y.id === a); await api('/api/session/archive', { id: a, archived: !x?.archived }).catch((er) => toast(er.message, true)); await loadSessions(); }
+      if (op === 'arch') { const x = S.sessions.find((y) => y.id === a); const g = !x && S.groups.find((y) => y.id === a); await archiveItem(x ? 'c' : g ? 'g' : '', a, !(x || g)?.archived); }
       if (op === 'del') {
         if (a === 'c') { const x = S.sessions.find((y) => y.id === b); if (await ask('Delete chat?', `“${x?.title || 'This chat'}” will be gone for good.`)) { await api('/api/session/delete', { id: b }).catch((er) => toast(er.message, true)); if (S.curId === b) { S.curId = null; S.cur = null; store.set('cur', null); } await loadSessions(); } }
         else { const g = S.groups.find((y) => y.id === b); if (await ask('Delete group chat?', `“${g?.title || 'This group'}” will be gone for good.`)) { await api('/api/groups/delete', { id: b }).catch((er) => toast(er.message, true)); if (S.groupId === b) { S.groupId = null; S.group = null; } await loadGroups(); } }
@@ -3375,8 +3390,8 @@
     if (!ready(p)) return toast(`${nameOf(p)} is not ready. ${stateOf(p).text}.`, true);
     try {
       if (S.cur) {
-        const out = await api('/api/session/send', { id: S.cur.id, text, images, files, now: S.cur.busy && S.prefs.busySend === 'now' });
-        if (out.queued) toast(S.prefs.busySend === 'now' ? 'Stopping the current reply, then sending.' : 'Queued. It goes when this reply is done.');
+        const out = await api('/api/session/send', { id: S.cur.id, text, images, files, now: S.cur.busy && S.prefs.busyMode === 'now' });
+        if (out.queued) toast(S.prefs.busyMode === 'now' ? 'Steering: the agent picks this up now.' : 'Queued. It goes when this reply is done.');
         S.cur = { ...S.cur, ...out.session };
         S.typed[S.cur.id] = '';
       } else {
@@ -3673,8 +3688,7 @@
     if ((el = t('[data-arch]'))) {
       e.stopPropagation();
       const x = S.sessions.find((y) => y.id === el.dataset.arch);
-      await api('/api/session/archive', { id: el.dataset.arch, archived: !x?.archived }).catch((er) => toast(er.message, true));
-      await loadSessions(); render(); return;
+      await archiveItem('c', el.dataset.arch, !x?.archived); render(); return;
     }
     if ((el = t('[data-del]'))) {
       e.stopPropagation();
@@ -3780,7 +3794,7 @@
       const p = profile(el.dataset.remove);
       if (!(await ask(`Remove ${nameOf(p)}?`, 'It leaves the hub. Its chats stay.', 'Remove'))) return;
       try { await api('/api/profiles/remove', { id: p.id }); } catch (er) { return toast(er.message, true); }
-      await loadDash(); return go('chat', { curId: null });
+      await loadDash(); return go('agents');
     }
     if ((el = t('[data-xadd]'))) {
       const c = S.extras.find((x) => x.key === el.dataset.xadd);

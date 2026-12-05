@@ -1,5 +1,6 @@
 # AgentDock runtime data: never commit
 .hub-state.json
+.link-key
 agents-extra.json
 imported-history.json
 hub-errors.log

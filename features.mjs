@@ -299,6 +299,8 @@ export function installFeatures(ctx) {
       return { out: t.out.filter((o) => o.seq > since), cwd: t.cwd, alive: t.alive, seq: t.seq };
     },
     '/api/schedules': () => schedView(),
+    // One script's text, for editing on the phone. Only scripts in the script folders.
+    '/api/scripts/read': (q) => { const s = listScripts().find((y) => y.path === q.get('path')); if (!s) throw new Error('Script not found.'); return { path: s.path, name: s.name, text: fs.readFileSync(s.path, 'utf8').slice(0, 200_000) }; },
     '/api/github/status': async () => ({ github: await ghStatus() }),
     '/api/github/repos': async () => {
       const r = await run('gh', ['repo', 'list', '--limit', '100', '--json', 'name,nameWithOwner,description,updatedAt,isPrivate,url,primaryLanguage'], { timeout: 30000 });

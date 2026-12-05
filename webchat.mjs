@@ -138,6 +138,7 @@ async function talk(cdp, s, tabId, { prompt, images, onStep, isStopped, where })
   const inChrome = where === 'Chrome';
   let page = null;
   for (let i = 0; i < 40; i++) {
+    if (isStopped()) throw new Error('Stopped.');
     await sleep(750);
     try { page = await cdp.evalInTab(tabId, readExpr(s)); } catch { page = null; }
     if (page?.ready) break;
@@ -147,6 +148,7 @@ async function talk(cdp, s, tabId, { prompt, images, onStep, isStopped, where })
   // An old conversation draws its messages after the box appears: wait until the count settles,
   // or an old answer looks like a new one.
   for (let i = 0, same = 0, n = page.count; i < 16 && same < 3; i++) {
+    if (isStopped()) throw new Error('Stopped.');
     await sleep(600);
     try { page = await cdp.evalInTab(tabId, readExpr(s)); } catch { continue; }
     if (page.count === n) same++; else { same = 0; n = page.count; }

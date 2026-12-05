@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.5.2
+
+- Chrome asks "Allow remote debugging?" once per Chrome start. A small link keeper (chrome-link.mjs) holds the link, so restarting AgentDock no longer makes Chrome ask again, and popups no longer pile up while you are away.
+- Phone: away from home works through a sealed relay (the website only sees scrambled data). Settings > Phone has "Use it away from home".
+- Phone can now use Projects, Scripts, Schedules and the Coordinator, and archive or delete chats and group chats (they stay in step with the PC).
+- A message sent while an agent is replying now steers it: the reply stops and your message goes next.
+- Picture requests go straight to the picture route instead of reading project files first.
+- Archiving the open chat closes it. Group chats can be archived.
+- Agent tabs in Chrome show who is in control with each agent's colour and logo.
+- Codex is found reliably after a restart.
+
 ## v1.5.0
 
 - Agent page rebuilt: one clean column with status, allowance, chats, settings and details. The sign-in button only shows when an agent needs it.

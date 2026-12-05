@@ -1,5 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const DEFAULT_PORT_FILE = path.join(
   process.env.LOCALAPPDATA || '',
@@ -26,6 +29,17 @@ const KEY_CODES = {
   Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
 };
 
+// Every link to the user's own browser is noted here, with who asked, so repeated Allow prompts can be traced.
+const LINK_LOG = path.join(path.dirname(fileURLToPath(import.meta.url)), 'chrome-link.log');
+function noteLink(what, why = '') {
+  try {
+    const who = (new Error().stack || '').split('\n').slice(3, 7).map((l) => l.trim().replace(/^at /, '').replace(/\(file:.*\/(\w+\.mjs):(\d+):\d+\)/, '$1:$2')).join(' < ');
+    const line = new Date().toISOString() + ' ' + '[hub ' + process.pid + '] ' + what + (why ? ' (' + why + ')' : '') + ' | ' + who + '\n';
+    try { if (fs.statSync(LINK_LOG).size > 200_000) fs.writeFileSync(LINK_LOG, ''); } catch {}
+    fs.appendFileSync(LINK_LOG, line);
+  } catch {}
+}
+
 // Browsers agents can use, in the user's order (Settings > Browsers). Each one writes DevToolsActivePort
 // into its profile folder once remote debugging is on.
 const LAD = process.env.LOCALAPPDATA || '';
@@ -48,6 +62,25 @@ export function activePortFile() {
 }
 
 // When set, agents drive AgentDock's own built-in browser (its debugging port) instead of Chrome.
+// ---- Link keeper (chrome-link.mjs) ----
+const KEEPER_PORT = 17447;
+async function keeperAlive() { try { return (await fetch('http://127.0.0.1:' + KEEPER_PORT + '/health', { signal: AbortSignal.timeout(800) })).ok; } catch { return false; } }
+async function viaKeeper(realUrl) {
+  try {
+    if (!(await keeperAlive())) {
+      const child = spawn(process.execPath, [path.join(HUB_DIR, 'chrome-link.mjs')], { cwd: HUB_DIR, detached: true, stdio: 'ignore', windowsHide: true });
+      child.unref();
+      for (let i = 0; i < 20 && !(await keeperAlive()); i++) await new Promise((r) => setTimeout(r, 150));
+    }
+    const key = fs.readFileSync(path.join(HUB_DIR, '.link-key'), 'utf8').trim();
+    if (!key) return realUrl;
+    return 'ws://127.0.0.1:' + KEEPER_PORT + '/link?key=' + key + '&to=' + encodeURIComponent(realUrl);
+  } catch { return realUrl; }
+}
+export async function unlinkKeeper() {
+  try { const key = fs.readFileSync(path.join(HUB_DIR, '.link-key'), 'utf8').trim(); await fetch('http://127.0.0.1:' + KEEPER_PORT + '/unlink?key=' + key, { method: 'POST', signal: AbortSignal.timeout(1500) }); } catch {}
+}
+
 let builtinPort = null;
 export function useBuiltinBrowser(port) { builtinPort = port || null; }
 export function builtinBrowserPort() { return builtinPort; }
@@ -161,8 +194,12 @@ export class ChromeCDP {
 
     this.connecting = (async () => {
       try {
-        const wsUrl = this.fixedPort ? await wsFromPort(this.fixedPort) : await discoverChromeWsUrl();
-        this.wsUrl = wsUrl;
+        const realUrl = this.fixedPort ? await wsFromPort(this.fixedPort) : await discoverChromeWsUrl();
+        this.wsUrl = realUrl;
+        const mine = !this.fixedPort && !builtinPort;
+        // The user's own Chrome goes through the link keeper (chrome-link.mjs), so a hub restart doesn't make Chrome ask Allow again.
+        const wsUrl = mine ? await viaKeeper(realUrl) : realUrl;
+        if (mine) noteLink('link asked', (auto ? 'background' : forceReconnect ? 'forced' : 'button or Chrome start') + (wsUrl !== realUrl ? ', via keeper' : ', direct'));
         await new Promise((resolve, reject) => {
           const ws = new WebSocket(wsUrl);
           const timer = setTimeout(() => {
@@ -172,7 +209,7 @@ export class ChromeCDP {
                 'Timed out connecting to Chrome. Check Chrome for the "Allow remote debugging?" prompt and click Allow.'
               )
             );
-          }, 60_000);
+          }, 5 * 60_000);
 
           ws.addEventListener('open', () => {
             clearTimeout(timer);
@@ -180,6 +217,7 @@ export class ChromeCDP {
             this.connectedAt = new Date().toISOString();
             this.lastError = null;
             this.autoBlocked = false;
+            if (mine) noteLink('linked');
             resolve();
           });
 
@@ -195,6 +233,7 @@ export class ChromeCDP {
           ws.addEventListener('close', () => {
             if (this.ws === ws) {
               this._resetConnection('Chrome DevTools connection closed');
+              if (mine) { noteLink('link dropped'); this.autoBlocked = true; }
             }
           });
 
@@ -215,6 +254,7 @@ export class ChromeCDP {
   }
 
   disconnect() {
+    if (this.ws && !this.fixedPort && !builtinPort) noteLink('unlinked by hub');
     if (this.ws) {
       const ws = this.ws;
       this.ws = null;
