@@ -2880,3 +2880,15 @@ img.adt-mark:not(.fav) { filter: invert(1); }
 .pla .btn.sm.ghost:hover { transform: translateY(-1px); }
 /* Language flags. */
 .am-flag { width: 20px; height: 14px; border-radius: 2px; object-fit: cover; flex: none; box-shadow: 0 0 0 1px #ffffff1a; }
+
+/* round 10: plugin remove on hover */
+.pla { gap: 8px; align-items: center; }
+.pl-rm { display: none; }
+.plrow:hover .pl-rm, .pl-rm:focus-visible { display: inline-flex; }
+.plrow:hover .pl-rm + * { display: none; }
+.psheet .btns { gap: 8px; }
+
+/* round 10: cards from other chats pop up bottom right */
+.acard-ask .aa-h { display: flex; align-items: center; gap: 8px; }
+.aa-go { margin-left: auto; background: none; border: 0; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aa-go:hover { color: var(--text); }

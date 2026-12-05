@@ -301,8 +301,9 @@ export function createHub({
       const x = cardSession(who, ctx.session);
       if (x?.allowTools?.includes(args.tool_name)) return { behavior: 'allow', updatedInput: args.input || {} };
       const d = describeTool(args.tool_name, args.input || {});
-      const ans = await openCard(who, ctx.session, { kind: 'approve', tool: args.tool_name, title: d.title, detail: d.detail, sub: d.sub, options: ['Allow', 'Always allow in this chat', 'Deny'] });
+      const ans = await openCard(who, ctx.session, { kind: 'approve', tool: args.tool_name, title: d.title, detail: d.detail, sub: d.sub, options: ['Allow', 'Always allow in this chat', 'Bypass this chat', 'Deny'] });
       if (ans === 'Always allow in this chat' && x) { x.allowTools = [...new Set([...(x.allowTools || []), args.tool_name])]; saveState(); }
+      if (ans === 'Bypass this chat' && x && !x.work) { x.work = true; x.messages.push({ role: 'note', text: 'Bypass permissions turned on from a permission card.', time: new Date().toISOString() }); saveState(); }
       return ans && ans !== 'Deny' ? { behavior: 'allow', updatedInput: args.input || {} } : { behavior: 'deny', message: ans ? 'The user said no. Do not try this again; carry on another way or ask with ask_user.' : 'The user did not answer in time.' };
     }
     if (name === 'ask_user') {
@@ -703,7 +704,7 @@ export function createHub({
   }
   function openCard(who, sid, card) {
     const x = cardSession(who, sid);
-    const c = { id: crypto.randomBytes(6).toString('hex'), agent: who, created: new Date().toISOString(), ...card };
+    const c = { id: crypto.randomBytes(6).toString('hex'), agent: who, created: new Date().toISOString(), sid: x ? x.id : null, chat: x ? (x.coord ? 'Coordinator' : x.title || '') : '', ...card };
     return new Promise((resolve) => {
       // Keep the agent's run alive while the user decides (runs stop after a long silence).
       const keep = setInterval(() => { try { if (x) procs.get(x.id)?.__poke?.(); } catch {} }, 60_000);
@@ -846,10 +847,12 @@ export function createHub({
     const list = state.sessions.filter((y) => !y.coord && !y.archived && (!onlyProject || (y.project === onlyProject && !y.pm))).sort((a, b) => (b.busy - a.busy) || String(b.updated).localeCompare(String(a.updated))).slice(0, limit);
     return list.length ? list.map(chatLine).join('\n') : '(no chats yet)';
   }
+  // AgentDock should feel as quick as the ChatGPT and Codex apps: no start-of-chat rituals for quick jobs.
+  const QUICK_START = ' Quick start (set by the user in AgentDock, and it overrides any start-of-session routine in your rule files): start on the task straight away. Do not search memory, read AGENTS.md, HANDOVER.md, Jobs.md, art libraries or skills, or run git status first unless the task is changing the files of a specific project, or the user asks. Pictures, questions, lookups and quick jobs: just do them. Read only what the task itself needs.';
   const COORD_BRIEF = 'You are the Coordinator in AgentDock. The user picked you to keep all their agent chats in check, like a calm team lead. ' +
     'You do not do the coding yourself: you watch the other chats, keep them on track, unblock them, and report back to the user in a few plain lines. ' +
     'Tools (all start with coord_): coord_chats (live board of every chat), coord_read (read one chat), coord_send (send a message into a chat; it queues if that agent is busy, or now=true stops it and sends straight away), ' +
-    'coord_stop (stop a chat that is stuck, looping or doing the wrong thing), coord_new (start a new chat with a chosen agent), coord_compact (compact a long chat now, or set auto=true so it compacts itself after every reply). ' +
+    'coord_allow (ask the user, with one popup, to turn on Bypass permissions for one or more chats that keep stopping for permission; use it instead of making the user open each chat), coord_stop (stop a chat that is stuck, looping or doing the wrong thing), coord_new (start a new chat with a chosen agent), coord_compact (compact a long chat now, or set auto=true so it compacts itself after every reply). ' +
     'Rules: never stop or redirect a chat without a clear reason; say what you changed and why. Ask the user with ask_user before anything risky (deleting, publishing, spending money, pushing). ' +
     'Keep your replies short. Chat ids are in square brackets on the board.';
   function coordTool(name, args, ctx) {
@@ -879,6 +882,19 @@ export function createHub({
       }
       sendInSession(y, msg);
       return { ok: true, sent: true };
+    }
+    if (name === 'coord_allow') {
+      const ids = [...new Set((Array.isArray(args.chat_ids) ? args.chat_ids : [args.chat_ids]).map(String).filter(Boolean))].slice(0, 20);
+      const list = ids.map((id) => { args.chat_id = id; return target(); }).filter((y) => !y.work);
+      if (!list.length) return { ok: true, note: 'Those chats already have Bypass permissions.' };
+      const names = list.map((y) => '"' + (y.title || 'Chat') + '" (' + who(y.account) + ')').join(', ');
+      return openCard(cs.account, cs.id, { kind: 'access', question: 'Turn on Bypass permissions for ' + (list.length === 1 ? 'this chat' : list.length + ' chats') + '?', detail: names + (args.reason ? ' — ' + String(args.reason).slice(0, 300) : ''), options: ['Allow', 'Deny'] }).then((ans) => {
+        if (ans !== 'Allow') return { granted: false, note: ans ? 'The user said no. Leave those chats in Ask first.' : 'The user did not answer in time.' };
+        const now = new Date().toISOString();
+        for (const y of list) { y.work = true; y.messages.push({ role: 'note', text: 'Bypass permissions turned on by the Coordinator (you allowed it).', time: now }); }
+        saveState();
+        return { granted: true, chats: list.map((y) => y.id), note: 'Bypass is on. If a chat was waiting on a permission, use coord_send to tell it to carry on.' };
+      });
     }
     if (name === 'coord_stop') {
       const y = target(); const proc = procs.get(y.id);
@@ -1104,7 +1120,7 @@ export function createHub({
       'For any task with more than two steps, keep a live checklist with set_checklist (or TodoWrite) and update it as you go. ' +
       'When you need a decision, call ask_user (the user gets a card with buttons). When you need access you do not have (changing files, running commands, a folder, pushing, publishing), call request_access instead of stopping or asking in text. ' +
       'Browser work: ONLY use the kapyari-chrome-hub browser_* tools (browser_tabs, browser_new_tab, browser_navigate, browser_snapshot, browser_click...). They drive the user\'s own Chrome through the AgentDock extension, or AgentDock\'s built-in browser when Chrome is not linked. Never start Chrome, Playwright, Puppeteer, chrome-devtools or any separate browser window yourself. ' +
-      'For big jobs with independent parts you can start sub-sessions with session_spawn (they report back to you), message them with session_message and check them with session_list.' + NL2 + '---' + NL2 + prompt;
+      'For big jobs with independent parts you can start sub-sessions with session_spawn (they report back to you), message them with session_message and check them with session_list.' + (state.settings.quickStart !== 0 ? QUICK_START : '') + NL2 + '---' + NL2 + prompt;
     if (x.coord) prompt = (x.clis[key] ? '' : COORD_BRIEF + NL2) + 'Live board of all chats right now:' + NL2 + coordBoard() + NL2 + '---' + NL2 + prompt;
     else if (x.pm && proj) prompt = (x.clis[key] ? '' : 'You are the project manager for "' + proj.name + '" in AgentDock: a copy of the Coordinator that looks after only this project. Keep its chats on track, keep the shared project file up to date, and report up to the main Coordinator when it messages you (keep reports short). The user can also talk to you directly. ' + COORD_BRIEF.replace('You are the Coordinator in AgentDock.', '') + NL2) + 'Live board of this project\'s chats:' + NL2 + coordBoard(25, proj.id) + NL2 + '---' + NL2 + prompt;
     const cmdM = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(String(text || '').trim());
@@ -1574,7 +1590,7 @@ export function createHub({
           board: state.tasks.slice(-100),
           activity: audit.slice(0, 60),
           ui_req: state.uiReq || null,
-          cards: cardsFor(null),
+          cards: [...cards.values()].map((c) => c.card),
         });
       }
 
@@ -1652,7 +1668,7 @@ export function createHub({
         return sendJson(req, res, 200, { ok: true, group: groupView(findGroup(url.searchParams.get('id') || ''), true) });
       }
 
-      if (req.method === 'GET' && url.pathname === '/api/cards') return sendJson(req, res, 200, { cards: cardsFor(null) });
+      if (req.method === 'GET' && url.pathname === '/api/cards') return sendJson(req, res, 200, { cards: [...cards.values()].map((c) => c.card) });
       if (req.method === 'GET' && await feat.get(req, res, url)) return;
       if (req.method !== 'POST') {
         return sendJson(req, res, 404, { error: 'Not found' });
@@ -1946,7 +1962,7 @@ export function createHub({
       }
 
       if (url.pathname === '/api/settings') {
-        const allowed = { autoCompact: (v) => [0, 250000, 500000, 1000000].includes(Number(v)) ? Number(v) : 0 };
+        const allowed = { autoCompact: (v) => [0, 250000, 500000, 1000000].includes(Number(v)) ? Number(v) : 0, quickStart: (v) => Number(v) ? 1 : 0 };
         for (const [k, fn] of Object.entries(allowed)) if (k in data) state.settings[k] = fn(data[k]);
         if (data.ui && typeof data.ui === 'object' && JSON.stringify(data.ui).length < 100_000) state.settings.ui = data.ui;
         if (data.efficiency && typeof data.efficiency === 'object') state.settings.efficiency = { on: data.efficiency.on === true, models: typeof data.efficiency.models === 'object' && data.efficiency.models ? Object.fromEntries(Object.entries(data.efficiency.models).map(([a, b]) => [String(a), String(b)])) : {} };

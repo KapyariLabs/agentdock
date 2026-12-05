@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Quick start (on by default, Settings): agents get straight to the job instead of reading rule files, memory and handovers first, so simple jobs feel as quick as the ChatGPT and Codex apps.
+- Permission popups from any chat show bottom right wherever you are, with a link to the chat and a one-click "Bypass this chat". The Coordinator can ask once to turn on Bypass for several chats (coord_allow).
+- Plugins: Remove button on hover, "Add to the rest" / "Remove from all" in the details sheet.
+- 18 more languages (31 in all).
 - Coordinator page: a live family tree of your chats, projects and sub-sessions. Brackets redraw smoothly as chats start and end, and a pulse runs along the line when the Coordinator and a chat message each other. Filter by age (24 hours to all). New session and Clear buttons; one chat called Coordinator, no title.
 - Sub-sessions: any agent can split a job into helper chats (session_spawn / session_message / session_list / session_stop). They show nested under the parent with a bendy line and report back when done.
 - Stop really stops: the whole process tree ends, and the Coordinator can't restart a chat you stopped until you send a message there yourself.

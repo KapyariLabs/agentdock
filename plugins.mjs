@@ -13,6 +13,7 @@ const NPX_ = process.platform === 'win32' ? ['cmd', '/c', 'npx'] : ['npx'];
 // site: used for the real logo (favicon); icon: Simple Icons name when it has a better one.
 const UVX_ = ['uvx'];
 const NODE_ = [process.execPath];
+const STORES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'kapyari-stores.mjs');
 export const CATALOG = [
   { id: 'kapyari-chrome-hub', name: 'AgentDock Chrome', by: 'Kapyari Labs', cat: 'Built in', kind: 'builtin', site: 'kapyarilabs.com', own: true,
     desc: 'Agents use your real Chrome: open tabs, click, type, read pages and take screenshots, with coloured tab outlines.' },
@@ -89,17 +90,19 @@ export const CATALOG = [
   { id: 'microsoft-learn', name: 'Microsoft Learn', by: 'Microsoft', cat: 'Docs', kind: 'http', url: 'https://learn.microsoft.com/api/mcp', site: 'learn.microsoft.com',
     desc: 'Official Microsoft docs: Windows, .NET, Xbox, Azure and the Store.' },
 
-  // Coming
-  { id: 'gmail', name: 'Gmail', by: 'Kapyari Labs', cat: 'Coming soon', kind: 'soon', site: 'mail.google.com', icon: 'gmail',
-    desc: 'Search, read and draft emails. Sending always asks you first.' },
-  { id: 'google-drive', name: 'Google Drive', by: 'Kapyari Labs', cat: 'Coming soon', kind: 'soon', site: 'drive.google.com', icon: 'googledrive',
-    desc: 'Find and read files in the Kapyari Labs Drive.' },
-  { id: 'play-console', name: 'Google Play', by: 'Kapyari Labs', cat: 'Coming soon', kind: 'soon', site: 'play.google.com', icon: 'googleplay',
-    desc: 'Upload builds, set tracks and release notes.' },
-  { id: 'amazon-appstore', name: 'Amazon Appstore', by: 'Kapyari Labs', cat: 'Coming soon', kind: 'soon', site: 'developer.amazon.com', icon: 'amazon',
-    desc: 'Upload and submit Amazon builds.' },
-  { id: 'ms-store', name: 'Microsoft Store', by: 'Kapyari Labs', cat: 'Coming soon', kind: 'soon', site: 'partner.microsoft.com',
-    desc: 'Publish Windows and Xbox updates.' },
+  // Kapyari Labs stores and Google
+  { id: 'play-console', name: 'Google Play', by: 'Kapyari Labs', cat: 'Stores', kind: 'stdio', cmd: [...NODE_, STORES, '--only=play-console'], site: 'play.google.com', icon: 'googleplay',
+    desc: 'Check apps, upload builds to a track, promote releases and change release notes. Uploads only when you ask.' },
+  { id: 'amazon-appstore', name: 'Amazon Appstore', by: 'Kapyari Labs', cat: 'Stores', kind: 'stdio', cmd: [...NODE_, STORES, '--only=amazon-appstore'], site: 'developer.amazon.com', icon: 'amazon',
+    desc: 'Check apps and upload a new APK with release notes. Uploads only when you ask.' },
+  { id: 'ms-store', name: 'Microsoft Store', by: 'Kapyari Labs', cat: 'Stores', kind: 'stdio', cmd: [...NODE_, STORES, '--only=ms-store'], site: 'partner.microsoft.com',
+    desc: 'List apps, check submissions and publish Windows and Xbox updates.' },
+  { id: 'gmail', name: 'Gmail', by: 'Kapyari Labs', cat: 'Google', kind: 'stdio', cmd: [...NODE_, STORES, '--only=gmail'], site: 'mail.google.com', icon: 'gmail',
+    desc: 'Search and read emails, and write drafts in your Chrome. You always press Send yourself.' },
+  { id: 'google-drive', name: 'Google Drive', by: 'Kapyari Labs', cat: 'Google', kind: 'stdio', cmd: [...NODE_, STORES, '--only=google-drive'], site: 'drive.google.com', icon: 'googledrive',
+    desc: 'Find and read files in the Kapyari Labs Drive folder (read only). Needs Google Drive for desktop.' },
+  { id: 'google-calendar', name: 'Google Calendar', by: 'Kapyari Labs', cat: 'Google', kind: 'stdio', cmd: [...NODE_, STORES, '--only=google-calendar'], site: 'calendar.google.com', icon: 'googlecalendar',
+    desc: 'Read your agenda and fill in new events in your Chrome. You always press Save yourself.' },
 ];
 
 const codexName = (id) => id.replace(/-/g, '_');
@@ -134,7 +137,8 @@ export function pluginList() {
     const key = name.replace(/_/g, '-');
     if (!known.has(key)) { if (!extra.has(key)) extra.set(key, []); extra.get(key).push(aid); }
   }
-  const items = CATALOG.map((c) => ({
+  // Kapyari-only plugins (kapyari-tools, store plugins) are left out where their file isn't shipped.
+  const items = CATALOG.filter((c) => !(c.cmd && /.mjs$/.test(c.cmd[1] || '') && !fs.existsSync(c.cmd[1]))).map((c) => ({
     ...c, cmd: undefined,
     installedOn: c.kind === 'builtin' ? agents.map((p) => p.id) : agents.filter((p) => have.get(p.id).has(c.id)).map((p) => p.id),
   }));

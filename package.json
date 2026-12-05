@@ -1,6 +1,6 @@
 {
   "name": "agentdock",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "type": "module",
   "private": true,
   "description": "AgentDock Community Edition: run AI coding agents side by side, with group chats and shared Chrome tabs.",

@@ -861,12 +861,12 @@
     return `<details class="plan"><summary><span class="ck done">${I.tick}</span><b>Plan</b><span>${done} of ${plan.length} done</span>${I.down}</summary>${body}</details>`;
   }
   // Cards: an agent is waiting for the user's click (allow a tool, answer a question, give access).
-  function cardHtml(c) {
+  function cardHtml(c, away = false) {
     const p = profile(c.agent);
     const head = c.kind === 'approve' ? 'wants to' : c.kind === 'access' ? 'needs access' : 'asks';
     const title = c.kind === 'approve' ? c.title : c.question;
     return `<div class="acard-ask ${esc(c.kind)}" data-key="card${esc(c.id)}">
-      <div class="aa-h">${av(p, 'xs')}<span><b>${esc(nameFor(c.agent))}</b> ${head}</span></div>
+      <div class="aa-h">${av(p, 'xs')}<span><b>${esc(nameFor(c.agent))}</b> ${head}</span>${away && c.sid ? `<button class="aa-go" data-card-open="${esc(c.sid)}" type="button">${esc(c.chat || 'Open chat')} ›</button>` : ''}</div>
       <div class="aa-t">${esc(title)}</div>
       ${c.detail ? `<div class="aa-d">${c.kind === 'approve' ? `<code>${esc(c.detail)}</code>` : esc(c.detail)}</div>` : ''}${c.sub ? `<div class="aa-s">${esc(c.sub)}</div>` : ''}
       <div class="aa-b">${c.options.map((o, i) => `<button class="btn sm${i === 0 ? '' : ' ghost'}${/^(deny|no)$/i.test(o) ? ' quiet' : ''}" data-card="${esc(c.id)}" data-answer="${esc(o)}" type="button">${esc(o)}</button>`).join('')}</div>
@@ -1063,6 +1063,7 @@
       return true;
     }
     if ((el = t('[data-copy-msg]'))) { const m = S.cur?.messages?.[Number(el.dataset.copyMsg)]; if (m) copyText(m.text || ''); return true; }
+    if ((el = t('[data-card-open]'))) { go('chat', { curId: el.dataset.cardOpen }); return true; }
     if ((el = t('[data-card]'))) {
       const btns = el.closest('.acard-ask')?.querySelectorAll('button') || [];
       btns.forEach((b) => { b.disabled = true; });
@@ -2392,7 +2393,7 @@
       return `<span class="pstat busy"><span class="tspin"></span>${queued ? 'Queued' : S.plugRunningOn ? 'Adding' : 'Removing'}</span>`;
     }
     const n = c.installedOn.length;
-    if (n) return `<span class="pstat on">${I.tick}${n === S.plugAgents.length ? 'All agents' : n + ' agent' + (n > 1 ? 's' : '')}</span>`;
+    if (n) return `<span class="pstat on">${I.tick}${n === S.plugAgents.length ? 'All agents' : n + ' agent' + (n > 1 ? 's' : '')}</span>${c.kind === 'custom' ? '' : `<button class="btn sm ghost pl-rm" data-plug-rm="${esc(c.id)}" type="button">Remove</button>`}`;
     return c.kind === 'custom' ? '' : `<button class="btn sm ghost" data-plug-add="${esc(c.id)}" type="button">Add</button>`;
   }
   function renderPlugins() {
@@ -2435,7 +2436,7 @@
       ${c.kind === 'soon' ? '<p class="muted">Being built into AgentDock. Not ready yet.</p>' : ''}
       ${c.kind === 'custom' ? '<p class="muted">You added this in an agent\'s own app. You can switch it off here.</p>' : ''}
       ${c.kind === 'soon' ? '' : `<h5 class="ps-h">Agents<span>Gemini can't use plugins</span></h5>${toggles}`}
-      ${can && c.kind !== 'custom' ? `<div class="btns" style="margin-top:16px">${busy ? `<span class="pstat busy"><span class="tspin"></span>Working on it…</span>` : all ? `<button class="btn danger" data-plug-all="off" type="button">Remove from all</button>` : `<button class="btn" data-plug-all="on" type="button">Add to all agents</button>`}</div>` : ''}
+      ${can && c.kind !== 'custom' ? `<div class="btns" style="margin-top:16px">${busy ? `<span class="pstat busy"><span class="tspin"></span>Working on it…</span>` : `${all ? '' : `<button class="btn" data-plug-all="on" type="button">${c.installedOn.length ? 'Add to the rest' : 'Add to all agents'}</button>`}${c.installedOn.length ? `<button class="btn danger" data-plug-all="off" type="button">Remove from all</button>` : ''}`}</div>` : ''}
     </div>`);
   }
   function setPlug(id, agents, on) {
@@ -2483,6 +2484,7 @@
     let body = '';
     if (S.setTab === 'general') body = `
       <div class="sgroup"><h4>Chats</h4>
+        ${(S.hubSettings && (S.hubSettings.quickStart ??= 1), '')}${setRow('Quick start', 'Agents get straight to the job instead of reading rule files, memory and handovers first. Turn off if you want every chat to go through your workspace routine.', seg('quickStart', [[1, 'On'], [0, 'Off']], true))}
         ${setRow('Auto-compact', 'When a chat gets this long (or 85% of the model\'s space, whichever comes first), the agent writes a summary and carries on from it.', seg('autoCompact', [[250000, '250K'], [500000, '500K'], [1000000, '1M']], true))}
         ${setRow('Enter sends', 'Off: Ctrl+Enter sends, Enter adds a new line.', sw('enterSends'))}
         ${setRow('Messages while an agent is working', 'Steer: a new message stops the current reply and the agent carries on with it in mind. Queue: messages wait and go one after another.', seg('busyMode', [['now', 'Steer'], ['queue', 'Queue']]))}
@@ -3083,7 +3085,7 @@
     });
   }
   /* ---------- Ctrl K: search everything ---------- */
-  const APP_VERSION = '1.9.0';
+  const APP_VERSION = '1.9.1';
   S.cmd = { q: '', i: 0, hits: [], msgHits: [], timer: null };
   function cmdActions() {
     return [
@@ -3544,7 +3546,7 @@
     renderPanel();
     // Cards from agents that aren't in an open chat (group chats, schedules) float bottom right.
     const dock = $('card-dock');
-    if (dock) put(dock, (S.globalCards || []).map(cardHtml).join(''));
+    if (dock) put(dock, (S.globalCards || []).filter((c) => !(S.view === 'chat' && S.cur && c.sid === S.cur.id)).slice(0, 4).map((c) => cardHtml(c, true)).join(''));
   }
 
   function fitInput() {
@@ -3844,6 +3846,7 @@
     if ((el = t('[data-plug-cat]'))) { S.plugCat = el.dataset.plugCat; return render(); }
     if (t('[data-plug-close]')) { S.plugOpen = null; return renderPlugSheet(); }
     if (t('[data-agent-more]')) { S.agentChatsLimit = (S.agentChatsLimit || 12) + 20; return render(); }
+    if ((el = t('[data-plug-rm]'))) { e.stopPropagation(); const c = S.plugins.find((x) => x.id === el.dataset.plugRm); return setPlug(el.dataset.plugRm, c?.installedOn || S.plugAgents, false); }
     if ((el = t('[data-plug-add]'))) { e.stopPropagation(); return setPlug(el.dataset.plugAdd, S.plugAgents, true); }
     if ((el = t('[data-plug-all]'))) { return setPlug(S.plugOpen, S.plugAgents, el.dataset.plugAll === 'on'); }
     if ((el = t('[data-plug-one]'))) { const c = S.plugins.find((x) => x.id === S.plugOpen); return setPlug(S.plugOpen, [el.dataset.plugOne], !c.installedOn.includes(el.dataset.plugOne)); }
