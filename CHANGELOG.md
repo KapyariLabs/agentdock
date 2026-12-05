@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Chrome side panel 2.0: looks like the app, opens straight away from its last state, and shows chats and group chats in one list. Group chats are the same ones as in the app and on the phone. New chat starts from the model the agent used last; a new group chat starts with the agents from your last group.
 - The Gemini logo shows again (it was blank where it appeared more than once).
 - New screenshots and an animated start screen in the README.
 

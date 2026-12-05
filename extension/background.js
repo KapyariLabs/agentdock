@@ -225,6 +225,14 @@ pollHub();
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     try {
+      // The side panel asks for the last poll's result: instant, no wait on the hub.
+      if (msg.type === 'GET_CACHED') {
+        const stored = await chrome.storage.local.get('lastConnected');
+        if (!lastDashboard) { const res = await pollHub(); sendResponse({ ...res, lastConnected: stored.lastConnected || null }); return; }
+        sendResponse({ ok: true, online: hubOnline, data: lastDashboard, lastConnected: stored.lastConnected || null });
+        return;
+      }
+
       if (msg.type === 'GET_STATE') {
         const res = await pollHub();
         const stored = await chrome.storage.local.get('lastConnected');
