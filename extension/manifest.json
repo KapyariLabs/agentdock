@@ -1,7 +1,7 @@
 ﻿{
   "manifest_version": 3,
   "name": "AgentDock: AI Agent Teams",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Connect your Claude, ChatGPT, Grok and Gemini accounts, chat with each one, run group talks, and share Chrome tabs between agents.",
   "permissions": [
     "tabs",
