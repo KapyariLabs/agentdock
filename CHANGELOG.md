@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The Gemini logo shows again (it was blank where it appeared more than once).
+- New screenshots and an animated start screen in the README.
+
 ## v1.5.2
 
 - Chrome asks "Allow remote debugging?" once per Chrome start. A small link keeper (chrome-link.mjs) holds the link, so restarting AgentDock no longer makes Chrome ask again, and popups no longer pile up while you are away.

@@ -6,23 +6,24 @@
 <p align="center"><b>AI agent teams on your PC.</b> Run Claude, Codex, Grok, Gemini and more side by side, in one app.</p>
 <p align="center">Community Edition by <a href="https://kapyarilabs.com">Kapyari Labs</a></p>
 
-<p align="center"><img src="docs/group-chat.jpg" alt="Claude, ChatGPT and Gemini in one group chat" /></p>
+<p align="center"><img src="docs/start.gif" alt="AgentDock start screen with four agents ready" /></p>
 
 ## What it does
 
 - **One app, many agents.** Chat with each AI coding agent you already use, from one window.
 - **Group chats.** Put several agents on one job. They take turns, or talk freely until it's done.
+- **Coordinator.** One agent keeps an eye on all your other chats, nudges stuck ones and tells you where things stand. A cheap model writes short notes so it stays fast.
 - **Projects.** Give agents your folders and notes. They share a team memory.
-- **Shared Chrome.** Agents can use your real Chrome tabs. Each one outlines its tab in its own colour, so you see who's doing what.
+- **Shared Chrome.** Agents can use your real Chrome tabs. Each one outlines its tab in its own colour, so you see who's doing what. Chrome asks to allow the link once, not every restart.
 - **Built-in tools.** Browser, terminal and file panel next to the chat.
 - **Plugins.** Add an MCP server to every agent in one click.
 - **Your keys stay yours.** Nothing goes through Kapyari Labs servers.
 
 ## Screenshots
 
-| Chat | Start screen |
+| Group chat | Chat |
 |---|---|
-| <img src="docs/chat.jpg" alt="A chat with Claude" /> | <img src="docs/home.jpg" alt="AgentDock start screen" /> |
+| <img src="docs/group-chat.jpg" alt="Claude, ChatGPT, Gemini and Grok working together in a group chat" /> | <img src="docs/chat.jpg" alt="A chat with Claude" /> |
 
 ## Supported agents
 
@@ -74,7 +75,7 @@ Your chats and settings live in `.hub-state.json` next to the app. Keys you type
 | Build it yourself | ✅ | |
 | One-click Windows installer | | ✅ |
 | Automatic updates | | ✅ |
-| Phone companion app | | Coming soon |
+| Phone app (Android) | | In testing |
 
 Pro: coming soon at [kapyarilabs.com](https://kapyarilabs.com).
 
@@ -82,7 +83,7 @@ Pro: coming soon at [kapyarilabs.com](https://kapyarilabs.com).
 
 - Mac and Linux support
 - Installer and auto-update
-- Phone companion app
+- Phone app on Google Play
 - More agents and plugins
 
 Ideas welcome in [Issues](../../issues).

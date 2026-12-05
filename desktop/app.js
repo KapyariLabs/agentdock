@@ -4,7 +4,9 @@
   setTimeout(() => document.body.classList.add('ready'), 4000);
   const NATIVE = Boolean(window.chrome && window.chrome.webview);
   if (NATIVE) requestAnimationFrame(() => requestAnimationFrame(() => { try { window.chrome.webview.postMessage({ type: 'splashUp' }); } catch {} }));
-  const LOGOS = window.KAPYARI_LOGOS || {};
+  // Each logo copy gets its own gradient id: a shared id breaks when the first copy is hidden (Gemini showed blank).
+  let logoN = 0;
+  const LOGOS = new Proxy(window.KAPYARI_LOGOS || {}, { get: (o, k) => { const v = o[k]; if (typeof v !== 'string' || !v.includes('id="')) return v; const n = ++logoN; return v.replace(/id="(\w+)"/g, `id="$1_${n}"`).replace(/url\(#(\w+)\)/g, `url(#$1_${n})`); } });
   const COLORS = { grey: '#A1A1AA', blue: '#3B82F6', red: '#EF4444', yellow: '#EAB308', green: '#22C55E', pink: '#EC4899', purple: '#A855F7', cyan: '#06B6D4', orange: '#F97316' };
   const PROV = { claude: 'Claude', codex: 'ChatGPT', grok: 'Grok', gemini: 'Gemini' };
   const $ = (id) => document.getElementById(id);

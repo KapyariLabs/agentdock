@@ -31,7 +31,7 @@ export const tools = [
     'request_access',
     'Ask the user for access you do not have (to change files, run commands, use a folder, push, publish). Shows an Allow / Deny card and waits. If allowed in a restricted chat, the chat is switched to Bypass and you are re-run after this reply to carry on. Returns { granted }.',
     {
-      what: str('What you need, e.g. "Edit files in E:\Nexus\Website"', 300),
+      what: str('What you need, e.g. "Edit files in C:\Projects\my-site"', 300),
       why: str('One line on why', 600),
     },
     ['what']
