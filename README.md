@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">AgentDock</h1>
-<p align="center"><b>AI agent teams on your PC.</b> Run Claude, Codex, Grok, Gemini and more side by side, in one app.</p>
+<p align="center"><b>Every AI agent and every account, in one place.</b><br />Connect as many Claude, Codex, Grok and Gemini accounts as you like and run them side by side as one team.<br />No more switching accounts or signing in and out of extensions and desktop apps.</p>
 <p align="center">Community Edition by <a href="https://kapyarilabs.com">Kapyari Labs</a></p>
 
 <p align="center"><img src="docs/start.gif" alt="AgentDock start screen with four agents ready" /></p>
@@ -11,6 +11,7 @@
 ## What it does
 
 - **One app, many agents.** Chat with each AI coding agent you already use, from one window.
+- **Many accounts of the same agent.** Add as many Claude or Codex accounts as you like. Each one stays signed in, shows how much allowance it has left, and can work at the same time as the others. When one runs out, carry on with the next. No more signing out and back in.
 - **Group chats.** Put several agents on one job. They take turns, or talk freely until it's done.
 - **Coordinator.** One agent keeps an eye on all your other chats, nudges stuck ones and tells you where things stand. A cheap model writes short notes so it stays fast.
 - **Projects.** Give agents your folders and notes. They share a team memory.
