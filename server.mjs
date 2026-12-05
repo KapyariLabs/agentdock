@@ -216,9 +216,8 @@ export function createHub({
   }
 
   // Two sessions on the same agent (two Claude Code windows on claude-1) get their own tab group:
-  // the first keeps the agent's name and colour, the next ones are "Claude 2", "Claude 3" in other colours.
+  // all keep the agent's colour; the first keeps its name, the next ones are "Claude 2", "Claude 3".
   const instOrder = new Map(); // owner -> [session tags, in the order they first took a tab]
-  const INST_COLORS = ['orange', 'blue', 'green', 'purple', 'pink', 'cyan', 'yellow', 'red'];
   function claimInst(who, ctx) { return String(ctx?.session || ctx?.inst || ''); }
   function claimLook(owner, inst) {
     const col = getAgentColor(owner);
@@ -228,10 +227,8 @@ export function createHub({
     const n = list.indexOf(inst) + 1;
     const sess = state.sessions.find((y) => y.id === inst);
     if (n === 1 && !sess) return col;
-    const others = INST_COLORS.filter((c) => c !== col.chrome);
-    const chrome = n === 1 ? col.chrome : others[(n - 2) % others.length];
     const label = sess?.title ? `${col.short} · ${String(sess.title).slice(0, 18)}` : `${col.short} ${n}`;
-    return { hex: CHROME_COLORS[chrome] || col.hex, chrome, short: label };
+    return { ...col, short: label };
   }
   function formatClaim(targetId) {
     const c = claims.get(targetId);

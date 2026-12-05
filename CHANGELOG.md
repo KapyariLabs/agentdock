@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Two sessions on the same agent each get their own Chrome tab group ("Claude", "Claude 2" in another colour), so you can see which session uses which tab.
+- Two sessions on the same agent each get their own Chrome tab group ("Claude", "Claude 2", same colour), so you can see which session uses which tab.
 - The "controlling this tab" label stays the same size on zoomed-out pages (spreadsheets).
 - Tabs an agent is using have a softer pulsing edge glow, the moving lines round the page edge are gone (a light now runs round the label instead), and the "controlling this tab" label shows the agent logo properly.
 - Chrome side panel 2.0: looks like the app, opens straight away from its last state, and shows chats and group chats in one list. Group chats are the same ones as in the app and on the phone. New chat starts from the model the agent used last; a new group chat starts with the agents from your last group.
