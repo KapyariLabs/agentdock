@@ -3083,7 +3083,7 @@
     });
   }
   /* ---------- Ctrl K: search everything ---------- */
-  const APP_VERSION = '1.8.2';
+  const APP_VERSION = '1.9.0';
   S.cmd = { q: '', i: 0, hits: [], msgHits: [], timer: null };
   function cmdActions() {
     return [
