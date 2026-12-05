@@ -1,5 +1,5 @@
 (() => {
-  // While an agent uses a page: a soft, still glow round the edge in the agent's colour, and a label at the
+  // While an agent uses a page: a soft glow round the edge in the agent's colour that pulses in from the edges, and a label at the
   // bottom shows who is in control. Nothing here catches clicks.
   const HOST_ID = '__kapyari_agent_overlay__';
   let lastKey = '';
@@ -25,7 +25,8 @@
     }
 
     const crew = crewOf(info);
-    const main = crew[0].color;
+    const main = crew[0].color, second = (crew[1] || crew[0]).color;
+    const wave = (c) => `inset 0 0 26px 6px ${c}, inset 0 0 80px 26px ${c}aa, inset 0 0 200px 50px ${c}40`;
     const key = JSON.stringify(crew);
     if (host && key === lastKey) return;
     lastKey = key;
@@ -58,6 +59,12 @@
 
         /* A steady soft edge, so it's always clear the page is taken. */
         .base { position: absolute; inset: 0; box-shadow: inset 0 0 0 1px ${main}50, inset 0 0 36px 4px ${main}3a, inset 0 0 110px 8px ${main}1c; }
+        /* Pulses: waves of light that roll in from every edge, one after the other. */
+        .wave { position: absolute; inset: 0; opacity: 0; animation: wave 3.2s cubic-bezier(.3,.1,.3,1) infinite; }
+        .w1 { box-shadow: ${wave(main)}; }
+        .w2 { box-shadow: ${wave(second)}; animation-delay: 1.6s; }
+        @keyframes wave { 0% { opacity: 0; } 16% { opacity: .9; } 100% { opacity: 0; } }
+
         /* Who is in control. */
         .pill { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 12px;
           padding: 7px 20px 7px 7px; border-radius: 999px; background: rgba(10,10,13,.88); backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
@@ -72,10 +79,10 @@
         .badge svg { display: block; width: 20px; height: 20px; max-width: 20px; max-height: 20px; margin: 0; flex: none; }
         .badge b { font: 700 15px/1 system-ui, sans-serif; }
         .badge.more { background: #3a3a42; font: 650 12.5px/1 system-ui, sans-serif; }
-        @media (prefers-reduced-motion: reduce) { .wrap, .pill { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { .wrap, .pill, .wave { animation: none; } .w1 { opacity: .6; } }
       </style>
       <div class="wrap">
-        <div class="base"></div>
+        <div class="base"></div><div class="wave w1"></div><div class="wave w2"></div>
         <div class="pill"><span class="badges">${badges}</span><span>${names}</span></div>
       </div>
     `;
