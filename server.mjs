@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -328,9 +329,16 @@ export function createHub({
       return { ok: true, shown: Boolean(x) };
     }
     if (name.startsWith('coord_')) return coordTool(name, args, ctx);
+    if (name.startsWith('session_')) return subTool(name, args, ctx, who);
     touchAgent(who);
     if (who !== 'dashboard' && name.startsWith('browser_')) lastBrowser.set(who, Date.now());
-    if (who !== 'dashboard' && (name.startsWith('browser_') || name.startsWith('tab_'))) await ensureAgentBrowser();
+    if (who !== 'dashboard' && (name.startsWith('browser_') || name.startsWith('tab_'))) {
+      await ensureAgentBrowser();
+      if ((onFallback || state.settings?.agentBrowser === 'builtin') && Date.now() - (state.lastShowBrowser || 0) > 60_000) {
+        state.lastShowBrowser = Date.now();
+        state.uiReq = { seq: (state.uiReq?.seq || 0) + 1, op: 'browser', url: '', width: 0, agent: who, session: ctx.session || '', time: Date.now() };
+      }
+    }
 
     switch (name) {
       case 'hub_status': {
@@ -599,7 +607,7 @@ export function createHub({
     plan: x.busy ? x.plan || null : null,
     asks: cardsFor(x.id),
     compacting: Boolean(x.compacting),
-    coord: Boolean(x.coord), memo: x.memo || '', byCoord: Boolean(x.byCoord), autoCompact: x.compactAt === 'reply' || Boolean(x.autoCompact), compactAt: x.compactAt || (x.autoCompact ? 'reply' : ''),
+    coord: Boolean(x.coord), pm: x.pm || '', memo: x.memo || '', byCoord: Boolean(x.byCoord), parent: x.parent || '', kids: x.kids || [], userStopped: userStopped(x), autoCompact: x.compactAt === 'reply' || Boolean(x.autoCompact), compactAt: x.compactAt || (x.autoCompact ? 'reply' : ''),
     queue: (x.queue || []).map((q) => ({ id: q.id, text: String(q.text || '').slice(0, 300), pics: (q.images || []).length, files: (q.files || []).length })),
     created: x.created, updated: x.updated, count: x.messages.length,
     last: x.messages.at(-1)?.text?.slice(0, 90) || '',
@@ -669,8 +677,12 @@ export function createHub({
       x.clis = {}; x.cli = null;
       x.summaryAt = x.messages.length + 1;
       x.seen = {};
-      x.context = null;
-      x.messages.push({ role: 'note', text: 'Chat compacted. The summary carries on.', summary: x.summary, time: new Date().toISOString() });
+      // Real apps show the space the summary + the agent's own setup take after a compact, not 0.
+      const prevMax = x.context?.max || 200000;
+      const est = (x.baseCtx || 18000) + Math.ceil(x.summary.length / 3.6);
+      x.context = { used: est, max: prevMax, parts: null, estimated: true, account: acct };
+      x.compactedAt = new Date().toISOString();
+      x.messages.push({ role: 'note', text: 'Chat compacted. The summary carries on.', summary: x.summary, compact: true, time: new Date().toISOString() });
     } catch (err) {
       x.messages.push({ role: 'note', text: x.stopping ? 'Compact stopped.' : 'Couldn\'t compact: ' + String(err.message || err).slice(0, 160), time: new Date().toISOString() });
     } finally {
@@ -760,6 +772,22 @@ export function createHub({
     if (!mem.length) return '';
     return (since ? 'New team memory for this project since your last message:\n' : 'Team memory for this project (shared by every agent):\n') + mem.slice(-60).map((m) => `- ${m.text}`).join('\n');
   }
+  // Every project has one shared markdown file all its agents read and keep up to date (kept in AgentDock's own folder, not your repo).
+  const projDocPath = (p) => path.join(root, 'projects', p.id, String(p.name || 'Project').replace(/[^\w -]+/g, '').replace(/\s+/g, '') + 'Project.md');
+  function projDoc(p, create = true) {
+    const file = projDocPath(p);
+    try {
+      if (!fs.existsSync(file)) {
+        if (!create) return { file, text: '' };
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        // Renamed project: carry the old file over.
+        const old = fs.readdirSync(path.dirname(file)).find((n) => /Project\.md$/.test(n));
+        if (old) fs.renameSync(path.join(path.dirname(file), old), file);
+        else fs.writeFileSync(file, '# ' + p.name + ' Project\n\nShared by every agent working on this project. Read it before you start; update it when something changes.\n\n## Goal\n\n' + (p.notes ? p.notes.split('\n')[0] : '(what this project is for)') + '\n\n## Folders\n\n' + (projFolders(p).map((x) => '- ' + x).join('\n') || '- (none yet)') + '\n\n## How to build and test\n\n-\n\n## Decisions\n\n-\n\n## Status\n\n- Started ' + new Date().toISOString().slice(0, 10) + '\n\n## Next steps\n\n-\n');
+      }
+      return { file, text: fs.readFileSync(file, 'utf8') };
+    } catch { return { file, text: '' }; }
+  }
   const MEMORY_HOWTO = 'If you learn something every agent on this project should know (a decision, a gotcha, where something lives, how to build or test), put it on its own line starting with REMEMBER: and it will be saved to the team memory.';
   // Pull REMEMBER: lines out of a reply into the project's memory. Returns the reply without them.
   function takeMemory(proj, reply, by) {
@@ -792,6 +820,8 @@ export function createHub({
     return (same[0] || all.sort((a, b) => left(b) - left(a))[0])?.id || null;
   }
 
+  const killTree = (p) => { if (!p) return; if (process.platform === 'win32' && p.pid) { try { execFile('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {}); return; } catch {} } try { p.kill(); } catch {} };
+  const userStopped = (y) => Boolean(y.userStopAt); // until the user sends a message there again
   // Stop the reply in progress but keep the queue (used by Send now).
   function interruptSession(x) {
     x.stopping = true;
@@ -804,14 +834,16 @@ export function createHub({
   // sends messages, stops runaway runs and starts new chats. A cheap "memory keeper" model writes a one-line
   // summary of each chat after it replies, so the Coordinator reads summaries instead of whole chats.
   const coordCfg = () => state.settings.coordinator || {};
-  const coordSession = () => state.sessions.find((y) => y.coord && y.id === coordCfg().sessionId) || null;
+  const coordSession = () => { const cs = state.sessions.find((y) => y.coord && y.id === coordCfg().sessionId) || null; if (cs && cs.title !== 'Coordinator') cs.title = 'Coordinator'; return cs; };
+  // Recent messages between the Coordinator and chats, for the animated lines on its page (kept 2 minutes).
+  function coordFlow(chat, dirn) { (state.coordFlows ||= []).push({ chat, dir: dirn, at: Date.now() }); state.coordFlows = state.coordFlows.filter((q) => q.at >= Date.now() - 120_000).slice(-60); }
   const chatLine = (y) => {
     const last = y.messages.at(-1);
     const st = y.busy ? 'working' + (y.steps?.length ? ': ' + (y.steps.at(-1)?.text || '') : '') : last?.role === 'error' ? 'error' : cardsFor(y.id).length ? 'waiting for the user' : 'idle';
-    return `- [${y.id}] "${y.title}" · ${who(y.account)}${y.project ? ' · project ' + (state.projects.find((p) => p.id === y.project)?.name || '') : ''} · ${st}${y.queue?.length ? ` · ${y.queue.length} queued` : ''} · updated ${y.updated}\n  ${y.memo ? 'Summary: ' + y.memo : 'Last: ' + String(last?.text || '').replace(/\s+/g, ' ').slice(0, 160)}`;
+    return `- [${y.id}] "${y.title}"${y.pm ? ' (project manager)' : ''} · ${who(y.account)}${y.project ? ' · project ' + (state.projects.find((p) => p.id === y.project)?.name || '') : ''} · ${st}${y.queue?.length ? ` · ${y.queue.length} queued` : ''} · updated ${y.updated}\n  ${y.memo ? 'Summary: ' + y.memo : 'Last: ' + String(last?.text || '').replace(/\s+/g, ' ').slice(0, 160)}`;
   };
-  function coordBoard(limit = 25) {
-    const list = state.sessions.filter((y) => !y.coord && !y.archived).sort((a, b) => (b.busy - a.busy) || String(b.updated).localeCompare(String(a.updated))).slice(0, limit);
+  function coordBoard(limit = 25, onlyProject = '') {
+    const list = state.sessions.filter((y) => !y.coord && !y.archived && (!onlyProject || (y.project === onlyProject && !y.pm))).sort((a, b) => (b.busy - a.busy) || String(b.updated).localeCompare(String(a.updated))).slice(0, limit);
     return list.length ? list.map(chatLine).join('\n') : '(no chats yet)';
   }
   const COORD_BRIEF = 'You are the Coordinator in AgentDock. The user picked you to keep all their agent chats in check, like a calm team lead. ' +
@@ -821,19 +853,23 @@ export function createHub({
     'Rules: never stop or redirect a chat without a clear reason; say what you changed and why. Ask the user with ask_user before anything risky (deleting, publishing, spending money, pushing). ' +
     'Keep your replies short. Chat ids are in square brackets on the board.';
   function coordTool(name, args, ctx) {
-    const cs = coordSession();
-    if (!cs || ctx.session !== cs.id) throw new Error('Only the Coordinator chat can use coord_ tools. Turn the Coordinator on in AgentDock Settings.');
-    const target = () => { const y = state.sessions.find((z) => z.id === String(args.chat_id || '')); if (!y || y.coord) throw new Error('No chat with that id. Use coord_chats for the ids.'); return y; };
-    if (name === 'coord_chats') return { board: coordBoard(Math.min(60, Number(args.limit) || 25)), agents: listProfiles().filter((p) => canChat(p)).map((p) => ({ id: p.id, name: who(p.id), provider: p.provider })) };
+    let cs = coordSession();
+    const pmS = state.sessions.find((y) => y.pm && y.id === ctx.session);
+    if (pmS) cs = pmS;
+    if (!cs || ctx.session !== cs.id) throw new Error('Only the Coordinator chat (or a project manager) can use coord_ tools. Turn the Coordinator on in AgentDock Settings.');
+    const scope = pmS ? pmS.pm : '';
+    const target = () => { const y = state.sessions.find((z) => z.id === String(args.chat_id || '')); if (!y || y.coord || y.id === cs.id || (scope && y.project !== scope)) throw new Error('No chat with that id' + (scope ? ' in this project' : '') + '. Use coord_chats for the ids.'); return y; };
+    if (name === 'coord_chats') return { board: coordBoard(Math.min(60, Number(args.limit) || 25), scope), agents: listProfiles().filter((p) => canChat(p)).map((p) => ({ id: p.id, name: who(p.id), provider: p.provider })) };
     if (name === 'coord_read') {
-      const y = target(); const n = Math.min(40, Number(args.last) || 12);
+      const y = target(); coordFlow(y.id, 'up'); const n = Math.min(40, Number(args.last) || 12);
       return { id: y.id, title: y.title, agent: who(y.account), busy: y.busy, steps: y.busy ? (y.steps || []).slice(-8).map((t) => t.text || t) : [], queue: (y.queue || []).map((q) => q.text),
         messages: y.messages.slice(-n).map((m) => ({ role: m.role === 'user' ? 'user' : m.role === 'assistant' ? who(m.account || y.account) : m.role, text: String(m.text || '').slice(0, 3000), time: m.time })) };
     }
     if (name === 'coord_send') {
       const y = target(); const text = String(args.text || '').trim();
+      if (userStopped(y)) throw new Error('The user pressed Stop on this chat. Leave it alone unless the user asks you to restart it.');
       if (!text) throw new Error('Say what to send.');
-      const msg = '[From the Coordinator] ' + text;
+      const msg = '[From the Coordinator] ' + text; coordFlow(y.id, 'down');
       if (y.busy) {
         (y.queue ||= []);
         const item = { id: crypto.randomBytes(5).toString('hex'), text: msg, images: [], files: [] };
@@ -863,12 +899,61 @@ export function createHub({
       if (!p || !canChat(p)) throw new Error('That agent is not ready. Use coord_chats to see ready agents.');
       const text = String(args.text || '').trim(); if (!text) throw new Error('Give the first message for the new chat.');
       const y = { id: crypto.randomBytes(6).toString('hex'), account: acct, title: String(args.title || '').trim().slice(0, 60) || 'New chat', model: String(args.model || ''), effort: '', work: false, cwd: '', cli: null, messages: [], busy: false,
-        project: state.projects.some((q) => q.id === args.project) ? String(args.project) : '', mode: 'code', byCoord: true, created: new Date().toISOString(), updated: new Date().toISOString() };
+        project: scope || (state.projects.some((q) => q.id === args.project) ? String(args.project) : ''), mode: 'code', byCoord: true, keepTitle: Boolean(args.title), created: new Date().toISOString(), updated: new Date().toISOString() };
       state.sessions.push(y);
       sendInSession(y, '[From the Coordinator] ' + text);
       return { ok: true, chat_id: y.id, note: 'Started. It runs in Ask first mode, so it asks the user before changing files.' };
     }
     throw new Error('Unknown coordinator tool');
+  }
+  // ---------- Sub-sessions ----------
+  // Like Claude Code: a chat can split work into child chats. The parent carries on (or just steers), children report back when done.
+  function subTool(name, args, ctx, whoId) {
+    const me = state.sessions.find((y) => y.id === ctx.session);
+    if (!me) throw new Error('session_ tools only work inside an AgentDock chat.');
+    const kids = () => (me.kids || []).map((k) => state.sessions.find((z) => z.id === k)).filter(Boolean);
+    const view = (z) => ({ id: z.id, title: z.title, agent: who(z.account), state: z.busy ? 'working' : z.messages.at(-1)?.role === 'error' ? 'error' : 'idle', last: String(z.messages.filter((m) => m.role === 'assistant').at(-1)?.text || '').slice(0, 600) });
+    if (name === 'session_list') return { me: me.id, parent: me.parent ? view(state.sessions.find((z) => z.id === me.parent) || { id: me.parent, title: '?', account: '', messages: [] }) : null, children: kids().map(view),
+      agents: listProfiles().filter((p) => canChat(p)).map((p) => ({ id: p.id, name: who(p.id), provider: p.provider })) };
+    if (name === 'session_spawn') {
+      if ((me.depth || 0) >= 2) throw new Error('Sub-sessions can only go two levels deep.');
+      if (kids().filter((z) => z.busy).length >= 4) throw new Error('Four sub-sessions are already working. Wait for one to finish.');
+      const acct = String(args.agent || '') || me.account;
+      const p = listProfiles().find((y) => y.id === acct);
+      if (!p || !canChat(p)) throw new Error('That agent is not ready. Use session_list to see ready agents.');
+      const text = String(args.task || '').trim(); if (!text) throw new Error('Say what the sub-session should do.');
+      const y = { id: crypto.randomBytes(6).toString('hex'), account: acct, title: String(args.title || '').trim().slice(0, 60) || 'Sub-session', model: acct === me.account ? (String(args.model || '') || me.model) : String(args.model || ''), effort: me.effort || '',
+        work: Boolean(me.work), cwd: me.cwd || '', cli: null, messages: [], busy: false, project: me.project || '', mode: 'code', parent: me.id, depth: (me.depth || 0) + 1, report: args.report !== false, keepTitle: Boolean(args.title),
+        created: new Date().toISOString(), updated: new Date().toISOString() };
+      state.sessions.push(y); me.kids = [...(me.kids || []), y.id];
+      sendInSession(y, '[Sub-session started by "' + me.title + '" (' + who(me.account) + ')] ' + text + '\n\nWhen you finish, end with a short report: what you did, what you found, anything left. Use session_message to ask your parent if you get stuck.');
+      return { ok: true, session_id: y.id, note: y.report ? 'Started. Its final report will come back to you as a message when it finishes. Carry on with your own work meanwhile, or wait.' : 'Started.' };
+    }
+    if (name === 'session_message') {
+      const to = String(args.session_id || '') || me.parent;
+      const y = state.sessions.find((z) => z.id === to);
+      if (!y || !(y.id === me.parent || (me.kids || []).includes(y.id))) throw new Error('You can only message your parent or your own sub-sessions.');
+      const text = String(args.text || '').trim(); if (!text) throw new Error('Say what to send.');
+      const msg = '[From ' + (y.id === me.parent ? 'sub-session "' + me.title + '"' : 'parent "' + me.title + '"') + '] ' + text;
+      if (y.busy) { (y.queue ||= []).push({ id: crypto.randomBytes(5).toString('hex'), text: msg, images: [], files: [] }); saveState(); return { ok: true, queued: true }; }
+      sendInSession(y, msg); return { ok: true, sent: true };
+    }
+    if (name === 'session_stop') {
+      const y = state.sessions.find((z) => z.id === String(args.session_id || ''));
+      if (!y || !(me.kids || []).includes(y.id)) throw new Error('Only your own sub-sessions.');
+      y.queue = []; if (y.busy) y.stopping = true; killTree(procs.get(y.id)); saveState(); return { ok: true };
+    }
+    throw new Error('Unknown session tool');
+  }
+  // When a child chat finishes a reply, its report goes back to the parent (queued if the parent is busy).
+  function reportToParent(y) {
+    if (!y.parent || !y.report || userStopped(y)) return;
+    const par = state.sessions.find((z) => z.id === y.parent);
+    const last = y.messages.at(-1);
+    if (!par || !last || (last.role !== 'assistant' && last.role !== 'error')) return;
+    const msg = '[Sub-session "' + y.title + '" ' + (last.role === 'error' ? 'stopped with an error' : 'finished') + '] ' + String(last.text || '').slice(0, 3000);
+    if (par.busy) { (par.queue ||= []).push({ id: crypto.randomBytes(5).toString('hex'), text: msg, images: [], files: [] }); saveState(); }
+    else if (!userStopped(par)) { try { sendInSession(par, msg); } catch {} }
   }
   // Memory keeper: a cheap model writes a one-line summary of a chat after it replies (at most every 5 minutes per chat).
   const memoQueue = []; let memoBusy = false;
@@ -896,7 +981,7 @@ export function createHub({
   const watchHits = new Map(); let watchTimer = null, watchLast = 0;
   function coordWatch(y, kind) {
     const c = coordCfg(); const cs = coordSession();
-    if (!c.on || !c.watch || !cs || y.coord) return;
+    if (!c.on || !c.watch || !cs || y.coord || userStopped(y) || y.messages.at(-1)?.text?.startsWith('Stopped')) return;
     watchHits.set(y.id, kind);
     if (watchTimer) return;
     watchTimer = setTimeout(function fire() {
@@ -905,6 +990,7 @@ export function createHub({
       if (cs2.busy || Date.now() - watchLast < 3 * 60_000) { watchTimer = setTimeout(fire, 30_000); return; }
       watchTimer = null; watchLast = Date.now();
       const lines = [...watchHits].map(([id, k]) => { const z = state.sessions.find((q) => q.id === id); return z ? `[${id}] "${z.title}" ${k === 'error' ? 'stopped with an error' : 'finished a reply'}` : ''; }).filter(Boolean);
+      for (const id of watchHits.keys()) coordFlow(id, 'up');
       watchHits.clear();
       try { sendInSession(cs2, 'Check-in: ' + lines.join('; ') + '. Look only if something needs you (stuck, error, waiting on the user, or done and needing a next step). If all is fine, reply just "All good".'); } catch {}
     }, 20_000);
@@ -960,7 +1046,7 @@ export function createHub({
     const pics = (images || []).filter((i) => i && state.media[i.id]);
     const files = (opts.files || []).map(String).filter((f) => f && fs.existsSync(f)).slice(0, 30);
     if (!opts.resend) x.messages.push({ role: 'user', text, ...(pics.length ? { images: pics } : {}), ...(files.length ? { files: files.map((f) => ({ path: f, name: path.basename(f), dir: fs.statSync(f).isDirectory() })) } : {}), time: new Date().toISOString() });
-    if (x.messages.length === 1 || x.title === 'New chat') x.title = (text || (pics.length ? 'Picture' : files.length ? path.basename(files[0]) : 'Chat')).slice(0, 60);
+    if ((x.messages.length === 1 && !x.keepTitle) || x.title === 'New chat') x.title = (text || (pics.length ? 'Picture' : files.length ? path.basename(files[0]) : 'Chat')).slice(0, 60);
     x.busy = true;
     x.busySince = Date.now();
     x.steps = [];
@@ -996,7 +1082,8 @@ export function createHub({
     if (picAsk && !routedPic) prompt = '[AgentDock: this is a picture request. Make the picture now with your image tool. Do not read project files, rules, skills or art libraries first unless the message asks for that.]' + NL2 + prompt;
     if (files.length) prompt += NL2 + '[The user attached ' + (files.length === 1 ? 'this' : 'these') + ' — open and use ' + (files.length === 1 ? 'it' : 'them') + ':\n' + files.map((f) => (fs.statSync(f).isDirectory() ? 'Folder: ' : 'File: ') + f).join('\n') + ']';
     const proj = projectOf(x);
-    if (proj && !x.clis[key]) prompt = `You are working in the project "${proj.name}"${projFolders(proj).length ? ` (folders: ${projFolders(proj).join(', ')})` : ''}.` + (proj.notes ? NL2 + 'Project notes from the user:' + NL2 + proj.notes : '') + (memoryBlock(proj) ? NL2 + memoryBlock(proj) : '') + NL2 + MEMORY_HOWTO + NL2 + '---' + NL2 + prompt;
+    const pdoc = proj ? projDoc(proj) : null;
+    if (proj && !x.clis[key]) prompt = `You are working in the project "${proj.name}"${projFolders(proj).length ? ` (folders: ${projFolders(proj).join(', ')})` : ''}.` + (proj.notes ? NL2 + 'Project notes from the user:' + NL2 + proj.notes : '') + (pdoc?.text ? NL2 + 'Shared project file, used by every agent on this project: ' + pdoc.file + (x.work ? ' (keep it up to date: decisions, status, next steps)' : '') + NL2 + pdoc.text.slice(0, 6000) : '') + (memoryBlock(proj) ? NL2 + memoryBlock(proj) : '') + NL2 + MEMORY_HOWTO + NL2 + '---' + NL2 + prompt;
     else if (proj && memoryBlock(proj, x.memSeen[key])) prompt = memoryBlock(proj, x.memSeen[key]) + NL2 + '---' + NL2 + prompt;
     if (proj) x.memSeen[key] = new Date().toISOString();
     if (noResume && x.messages.length > 1) {
@@ -1015,8 +1102,11 @@ export function createHub({
     // New CLI session: tell the agent how to reach the user (he sees cards and a checklist, never a terminal).
     if (!web && !x.clis[key] && !talkOnly) prompt = 'You are running inside AgentDock. The user cannot see your terminal or answer prompts there. ' +
       'For any task with more than two steps, keep a live checklist with set_checklist (or TodoWrite) and update it as you go. ' +
-      'When you need a decision, call ask_user (the user gets a card with buttons). When you need access you do not have (changing files, running commands, a folder, pushing, publishing), call request_access instead of stopping or asking in text.' + NL2 + '---' + NL2 + prompt;
+      'When you need a decision, call ask_user (the user gets a card with buttons). When you need access you do not have (changing files, running commands, a folder, pushing, publishing), call request_access instead of stopping or asking in text. ' +
+      'Browser work: ONLY use the kapyari-chrome-hub browser_* tools (browser_tabs, browser_new_tab, browser_navigate, browser_snapshot, browser_click...). They drive the user\'s own Chrome through the AgentDock extension, or AgentDock\'s built-in browser when Chrome is not linked. Never start Chrome, Playwright, Puppeteer, chrome-devtools or any separate browser window yourself. ' +
+      'For big jobs with independent parts you can start sub-sessions with session_spawn (they report back to you), message them with session_message and check them with session_list.' + NL2 + '---' + NL2 + prompt;
     if (x.coord) prompt = (x.clis[key] ? '' : COORD_BRIEF + NL2) + 'Live board of all chats right now:' + NL2 + coordBoard() + NL2 + '---' + NL2 + prompt;
+    else if (x.pm && proj) prompt = (x.clis[key] ? '' : 'You are the project manager for "' + proj.name + '" in AgentDock: a copy of the Coordinator that looks after only this project. Keep its chats on track, keep the shared project file up to date, and report up to the main Coordinator when it messages you (keep reports short). The user can also talk to you directly. ' + COORD_BRIEF.replace('You are the Coordinator in AgentDock.', '') + NL2) + 'Live board of this project\'s chats:' + NL2 + coordBoard(25, proj.id) + NL2 + '---' + NL2 + prompt;
     const cmdM = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(String(text || '').trim());
     if (cmdM && !web && !extraContext) {
       if (prov === 'claude') prompt = String(text).trim();
@@ -1024,7 +1114,7 @@ export function createHub({
     }
     const cheap = web || cmdM ? '' : efficiencyPick(x, text, prov, pics.length || files.length);
     const turnModel = cheap || x.model;
-    const dirs = [...dirsFor(acct, x), ...files.map((f) => (fs.statSync(f).isDirectory() ? f : path.dirname(f)))];
+    const dirs = [...dirsFor(acct, x), ...files.map((f) => (fs.statSync(f).isDirectory() ? f : path.dirname(f))), ...(pdoc ? [path.dirname(pdoc.file)] : [])];
     const agentRun = (p, work, sid = x.clis[key] || null, label = null) => runAgentChat(acct, p, {
       sessionId: sid, model: turnModel, effort: x.effort, work, cwd: projFolders(proj)[0] || x.cwd || '',
       dirs, images: pics.map((i) => state.media[i.id]), hubSession: x.id, talkOnly,
@@ -1037,7 +1127,7 @@ export function createHub({
       onSession: (sid2) => { x.clis[key] = sid2; x.cli = sid2; saveState(); },
     });
     // Conductor: on a project with a conductor, other agents plan first and the conductor approves before any change.
-    const conductor = proj?.conductorOn && proj.conductor && proj.conductor !== acct && x.work && !talkOnly && !web && !noResume ? proj.conductor : '';
+    const conductor = false && proj?.conductorOn && proj.conductor && proj.conductor !== acct && x.work && !talkOnly && !web && !noResume ? proj.conductor : '';
     const conducted = async () => {
       x.steps.push({ text: `Writing a plan for ${who(conductor)}`, time: new Date().toISOString() });
       const plan = await agentRun(prompt + NL2 + `Before changing anything: ${who(conductor)} is the Conductor of this project and must approve your plan. Reply with a short numbered plan only (what you will change and how you will check it). Do not edit files yet.`, false);
@@ -1088,9 +1178,10 @@ export function createHub({
         x.clis[key] = out.sessionId || x.clis[key];
         if (!web) x.cli = x.clis[key];
         noteResult(acct, null);
-        if (out.context) x.context = { ...out.context, account: acct };
+        if (out.context) { x.context = { ...out.context, account: acct }; if (!x.baseCtx && out.context.used) x.baseCtx = Math.min(60000, out.context.used); }
         // Per chat: 'off', 'reply' (handled after the reply) or a context size; '' = the Settings default.
-        const limit = x.compactAt === 'off' || x.compactAt === 'reply' ? 0 : Number(x.compactAt) || Number(state.settings.autoCompact) || 0;
+        const want = x.compactAt === 'reply' ? 0 : Number(x.compactAt) || Number(state.settings.autoCompact) || 250000;
+        const limit = want ? Math.min(want, Math.round((out.context?.max || 200000) * 0.85)) : 0;
         if (limit && out.context?.used >= limit) setTimeout(() => compactSession(x).catch(() => {}), 50);
         const mem = takeMemory(proj, out.reply, acct);
         const images = mediaFor([...(out.images || []), ...pathsInText(mem.reply)]);
@@ -1125,19 +1216,21 @@ export function createHub({
         saveState();
         logEvent(acct, 'Chat reply', x.title);
         if (!x.coord) { memoLater(x); coordWatch(x, x.messages.at(-1)?.role === 'error' ? 'error' : 'reply'); }
+        if (x.parent && !x.queue?.length) reportToParent(x);
         // Auto-compact this chat after every reply (turned on per chat from the Compact button's arrow).
         if ((x.compactAt === 'reply' || x.autoCompact) && !x.queue?.length && !switchTo && x.messages.at(-1)?.role === 'assistant' && x.messages.filter((m) => m.role === 'user' || m.role === 'assistant').length >= 4)
           setTimeout(() => { if (!x.busy && !x.queue?.length) compactSession(x).catch(() => {}); }, 1500);
         // The next queued message goes as soon as this reply is done.
-        if (!switchTo && x.queue?.length) {
+        if (!switchTo && x.queue?.length && !userStopped(x)) {
           setTimeout(() => {
-            if (x.busy || !x.queue?.length) return;
+            if (x.busy || !x.queue?.length || userStopped(x)) return;
             const q = x.queue.shift();
             const steerNote = q.steer ? "The user stopped your last reply part-way to send this. Take it into account and carry on from where you were; don't start over unless he asks." : '';
             try { sendInSession(x, q.text, steerNote, q.images, { files: q.files }); }
             catch (e) { x.messages.push({ role: 'error', text: 'Queued message failed: ' + e.message, time: new Date().toISOString() }); saveState(); }
           }, 400);
         }
+        if (switchTo && userStopped(x)) switchTo = null;
         if (switchTo) {
           x.account = switchTo;
           const p2 = listProfiles().find((p) => p.id === switchTo);
@@ -1612,7 +1705,7 @@ export function createHub({
       if (url.pathname === '/api/session/autocompact') {
         const x = findSession(String(data.id || ''));
         const m = data.mode;
-        x.compactAt = ['', 'off', 'reply'].includes(m) ? m : [250000, 500000, 1000000].includes(Number(m)) ? Number(m) : (data.on === true ? 'reply' : '');
+        x.compactAt = ['', 'reply'].includes(m) ? m : [250000, 500000, 1000000].includes(Number(m)) ? Number(m) : (data.on === true ? 'reply' : '');
         x.autoCompact = false; saveState();
         return sendJson(req, res, 200, { ok: true, session: sessionView(x, true) });
       }
@@ -1627,6 +1720,36 @@ export function createHub({
         if (cs && c.account && !cs.busy) { cs.account = c.account; cs.model = c.model || ''; cs.effort = c.effort || ''; }
         saveState();
         return sendJson(req, res, 200, { ok: true });
+      }
+
+      if (url.pathname === '/api/coordinator/new' || url.pathname === '/api/coordinator/clear') {
+        const cs = coordSession();
+        if (!cs) throw new Error('Open the Coordinator first.');
+        if (cs.busy) throw new Error('Wait for the Coordinator to finish, or press Stop first.');
+        if (url.pathname.endsWith('/clear')) {
+          // Clear what's on screen; the Coordinator keeps its memory (summary + its own session).
+          const n = cs.messages.length; cs.messages = []; cs.seen = {}; cs.summaryAt = 0; cs.updated = new Date().toISOString(); saveState();
+          return sendJson(req, res, 200, { ok: true, cleared: n, session: sessionView(cs, true) });
+        }
+        // Fresh start: the old one is kept as an archived chat, the new one starts with an empty memory.
+        cs.coord = false; cs.archived = true; cs.title = 'Old Coordinator (' + new Date().toISOString().slice(0, 10) + ')';
+        const c = coordCfg();
+        const ns = { id: crypto.randomBytes(6).toString('hex'), account: c.account || cs.account, title: 'Coordinator', model: c.model || '', effort: c.effort || '', work: false, cwd: '', cli: null, messages: [], busy: false, project: '', mode: 'code', coord: true,
+          created: new Date().toISOString(), updated: new Date().toISOString() };
+        state.sessions.push(ns); c.sessionId = ns.id; state.settings.coordinator = c; saveState();
+        return sendJson(req, res, 200, { ok: true, session: sessionView(ns, true) });
+      }
+
+      // Family tree for the Coordinator page: chats, their sub-sessions and projects, with recent coordinator traffic.
+      if (url.pathname === '/api/coordinator/tree') {
+        const hours = Math.max(1, Math.min(24 * 365, Number(data.hours) || 72));
+        const since = Date.now() - hours * 3600_000;
+        const cs = coordSession();
+        const nodes = state.sessions.filter((y) => !y.coord && !y.archived && !hiddenAcct(y.account) && (y.busy || new Date(y.updated).getTime() >= since))
+          .sort((a, b) => (b.busy - a.busy) || String(b.updated).localeCompare(String(a.updated))).slice(0, 40)
+          .map((y) => ({ id: y.id, title: y.title, account: y.account, busy: Boolean(y.busy), parent: y.parent || '', project: y.project || '', projectName: state.projects.find((p) => p.id === y.project)?.name || '',
+            byCoord: Boolean(y.byCoord), memo: y.memo || '', updated: y.updated, state: y.busy ? 'working' : y.messages.at(-1)?.role === 'error' ? 'error' : cardsFor(y.id).length ? 'waiting' : 'idle' }));
+        return sendJson(req, res, 200, { ok: true, nodes, flows: (state.coordFlows || []).filter((q) => q.at >= Date.now() - 120_000), coordinator: cs ? { id: cs.id, busy: Boolean(cs.busy), account: cs.account } : null });
       }
 
       if (url.pathname === '/api/coordinator/open') {
@@ -1651,6 +1774,7 @@ export function createHub({
         if (typeof data.effort === 'string') x.effort = data.effort;
         if (typeof data.work === 'boolean') x.work = data.work;
         if (typeof data.cwd === 'string') x.cwd = data.cwd.trim();
+        x.userStopAt = 0;
         if (x.busy) {
           // Still working: queue it (default), or stop the current reply and send this straight after.
           if (!Array.isArray(x.queue)) x.queue = [];
@@ -1706,6 +1830,25 @@ export function createHub({
         return sendJson(req, res, 200, { ok: true, session: sessionView(x, true) });
       }
 
+      // Live check before adding an API agent: ask the service for its models with the key (nothing is saved).
+      if (url.pathname === '/api/extras/test') {
+        const c = extraCatalog().find((y) => y.key === String(data.key || ''));
+        if (!c) throw new Error('Unknown agent type.');
+        if (c.kind !== 'api') return sendJson(req, res, 200, { ok: true });
+        const base = String(data.url || c.url || '').trim().replace(/\/+$/, '');
+        const key = String(data.apiKey || '').trim();
+        if (!base) return sendJson(req, res, 200, { ok: false, error: 'Add the API address.' });
+        if (!key && c.key !== 'custom') return sendJson(req, res, 200, { ok: false, error: 'Paste your API key.' });
+        try {
+          const r = await fetch(base + '/models', { headers: key ? { Authorization: 'Bearer ' + key, 'x-api-key': key, 'anthropic-version': '2023-06-01' } : {}, signal: AbortSignal.timeout(9000) });
+          if (r.status === 401 || r.status === 403) return sendJson(req, res, 200, { ok: false, error: `${c.name} said no to that key. Check you copied all of it.` });
+          let models = [];
+          try { const j = await r.json(); models = (j.data || j.models || []).map((m) => m.id || m.name).filter(Boolean).slice(0, 200); } catch {}
+          // Some services don't list models; a non-auth answer still means the key got through.
+          return sendJson(req, res, 200, { ok: true, models, pick: models.includes(c.model) ? c.model : '' });
+        } catch (e) { return sendJson(req, res, 200, { ok: false, error: `Couldn't reach ${c.name}: ${String(e.message || e).slice(0, 120)}` }); }
+      }
+
       if (url.pathname === '/api/extras/add') {
         const id = addExtra(String(data.key || ''), { apiKey: data.apiKey, url: data.url, model: data.model });
         logEvent('dashboard', 'Agent added', id);
@@ -1749,6 +1892,32 @@ export function createHub({
 
       if (url.pathname === '/api/projects') {
         // { op: 'save', project: {id?, name, folders: [], notes, color} } or { op: 'delete', id }
+        if (data.op === 'doc' || data.op === 'docSave') {
+          const pj = state.projects.find((p) => p.id === data.id);
+          if (!pj) throw new Error('Project not found');
+          const d = projDoc(pj);
+          if (data.op === 'docSave') { fs.writeFileSync(d.file, String(data.text || '').slice(0, 200_000)); d.text = fs.readFileSync(d.file, 'utf8'); }
+          return sendJson(req, res, 200, { ok: true, file: d.file, text: d.text });
+        }
+        if (data.op === 'pm') {
+          const pj = state.projects.find((p) => p.id === data.id);
+          if (!pj) throw new Error('Project not found');
+          const pm = { ...(pj.pm || {}) };
+          if ('on' in data) pm.on = data.on === true;
+          if (typeof data.account === 'string') pm.account = data.account;
+          if (typeof data.model === 'string') pm.model = data.model;
+          let ps = state.sessions.find((y) => y.pm === pj.id && y.id === pm.sessionId);
+          if (pm.on && pm.account) {
+            const p = listProfiles().find((y) => y.id === pm.account);
+            if (!p || !canChat(p)) throw new Error('That agent is not ready.');
+            if (!ps) { ps = { id: crypto.randomBytes(6).toString('hex'), account: pm.account, title: pj.name + ' manager', model: pm.model || '', effort: '', work: false, cwd: '', cli: null, messages: [], busy: false, project: pj.id, mode: 'code', pm: pj.id, created: new Date().toISOString(), updated: new Date().toISOString() }; state.sessions.push(ps); pm.sessionId = ps.id; }
+            else if (!ps.busy) { ps.account = pm.account; ps.model = pm.model || ''; }
+          }
+          if (!pm.on && ps) { ps.archived = true; }
+          if (pm.on && ps) ps.archived = false;
+          pj.pm = pm; saveState();
+          return sendJson(req, res, 200, { ok: true, projects: state.projects, session: ps ? sessionView(ps) : null });
+        }
         if (data.op === 'delete') state.projects = state.projects.filter((p) => p.id !== data.id);
         else if (data.op === 'memory') {
           const pj = state.projects.find((p) => p.id === data.id);
@@ -1833,9 +2002,11 @@ export function createHub({
       if (url.pathname === '/api/session/stop') {
         const x = findSession(String(data.id || ''));
         const proc = procs.get(x.id);
-        x.queue = [];
+        x.queue = []; x.rerunGrant = false; x.userStopAt = Date.now();
         if (x.busy) x.stopping = true;
-        if (proc) { try { proc.kill(); } catch {} }
+        killTree(proc);
+        watchHits.delete(x.id);
+        for (const k of [...(x.kids || [])]) { const z = state.sessions.find((q) => q.id === k); if (z?.busy) { z.queue = []; z.stopping = true; z.userStopAt = Date.now(); killTree(procs.get(z.id)); } }
         return sendJson(req, res, 200, { ok: true, session: sessionView(x, true) });
       }
 

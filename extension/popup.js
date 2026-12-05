@@ -126,7 +126,8 @@ function notice(text, kind = 'info') {
 const autosize = (ta) => { ta.style.height = 'auto'; ta.style.height = Math.min(150, ta.scrollHeight) + 'px'; };
 
 const profiles = () => S.dash?.profiles || [];
-const profile = (id) => profiles().find((p) => p.id === id);
+const profile = (id) => profiles().find((p) => p.id === id) || guessProfile(id);
+function guessProfile(id) { const m = String(id || '').toLowerCase().match(/^(claude|codex|chatgpt|grok|gemini|antigravity)/); if (!m) return undefined; const prov = m[1] === 'chatgpt' ? 'codex' : m[1] === 'antigravity' ? 'gemini' : m[1]; return { id, provider: prov, color: { claude: '#d97757', codex: '#10a37f', grok: '#e4e4e7', gemini: '#4f8cff' }[prov], guessed: true }; }
 const provOf = (p) => PROVIDERS.find((x) => x.id === p?.provider);
 const order = (list) => list.slice().sort((a, b) => PROVIDERS.findIndex((x) => x.id === a.provider) - PROVIDERS.findIndex((x) => x.id === b.provider));
 const isConnected = (p) => p.auth_flow?.status === 'waiting' || p.signedIn;
@@ -192,7 +193,8 @@ function linkBtn() {
   const on = S.online && S.dash?.chrome?.connected;
   const cls = !S.online ? 'off' : on ? 'on' : '';
   const title = !S.online ? 'AgentDock is not running. Press to retry.' : on ? `Chrome linked · ${(S.dash.tabs || []).length} tabs` : 'Link Chrome so agents can use your tabs';
-  return `<button class="ib link ${cls}" data-link type="button" title="${esc(title)}">${I.link}</button>`;
+  const word = !S.online ? 'Retry' : S.linking ? 'Connecting' : on ? 'Connected' : 'Connect';
+  return `<button class="cbtn ${cls}${S.linking ? ' busy' : ''}" data-link type="button" title="${esc(title)}">${S.linking ? '<i class="cb-spin"></i>' : on ? '<i class="cb-dot"></i>' : I.link}<span>${word}</span></button>`;
 }
 function topMain(title, actions = '') {
   put(topEl, `<div class="brand grow"><img src="icons/icon48.png" alt="" />${esc(title)}</div>${linkBtn()}${actions}`);
@@ -675,9 +677,12 @@ const threadTopSafe = () => { if (S.t.mode === 'thread') threadTop(); };
 
 async function linkChrome() {
   if (!S.online) { await refreshDash(); await loadLists(); return; }
-  notice('Linking Chrome… if Chrome asks, press Allow.');
+  if (S.linking) return;
+  S.linking = true; render();
+  notice('Connecting… if Chrome asks, press Allow.');
   const r = await send({ type: 'CONNECT_CHROME', force: true });
-  if (!r.ok) notice(r.error || 'Could not link Chrome.', 'err'); else notice('Chrome linked.', 'ok');
+  S.linking = false;
+  if (!r.ok) notice(r.error || 'Could not link Chrome.', 'err'); else notice('Connected.', 'ok');
   refreshDash();
 }
 document.querySelectorAll('#tabbar button').forEach((b) => (b.onclick = () => switchView(b.dataset.view)));

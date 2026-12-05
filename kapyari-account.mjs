@@ -65,7 +65,7 @@ export function accountView() {
   liveProviders();
   return {
     signedIn: Boolean(acct?.user),
-    user: acct?.user ? { name: acct.user.name, avatar: acct.user.avatar || '' } : null,
+    user: acct?.user ? { name: acct.user.name, avatar: acct.user.avatar ? (/^https?:/i.test(acct.user.avatar) ? acct.user.avatar : BASE + (acct.user.avatar.startsWith('/') ? '' : '/') + acct.user.avatar) : '' } : null,
     pro: Boolean(acct?.pro),
     tier: acct?.tier || '',
     synced: acct?.synced || null,

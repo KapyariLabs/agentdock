@@ -111,6 +111,19 @@ export const EXTRA = {
   'web-huggingchat': { kind: 'web', name: 'HuggingChat', by: 'Hugging Face', site: 'huggingface.co', icon: 'huggingface', price: 'Free', desc: 'Open models on huggingface.co/chat, in your Chrome.' },
 };
 
+// Hundreds more API providers (the same public list OpenCode uses, models.dev), as "api" agents with an OpenAI-style address.
+(function addCatalog() {
+  try {
+    const cat = JSON.parse(fs.readFileSync(path.join(root, 'api-catalog.json'), 'utf8')).providers || [];
+    const have = new Set(Object.values(EXTRA).filter((d) => d.kind === 'api').map((d) => String(d.url || '').replace(/\/+$/, '').toLowerCase()));
+    const names = new Set(Object.values(EXTRA).map((d) => d.name.toLowerCase().replace(/ api$/, '')));
+    for (const p of cat) {
+      if (EXTRA[p.key] || EXTRA[p.id] || have.has(p.url.toLowerCase()) || names.has(p.name.toLowerCase())) continue;
+      EXTRA[p.key] = { kind: 'api', name: p.name, by: p.name, site: p.site, price: p.price, url: p.url, keyUrl: p.doc, model: p.model, models: p.models, desc: p.desc, count: p.count, more: true };
+    }
+  } catch {}
+})();
+
 function load() { try { return JSON.parse(fs.readFileSync(storePath, 'utf8')); } catch { return { agents: [] }; } }
 function save(s) { fs.writeFileSync(storePath, JSON.stringify(s, null, 2), { mode: 0o600 }); }
 
@@ -192,7 +205,7 @@ export function listExtras() {
 }
 
 export function extraCatalog() {
-  return Object.entries(EXTRA).map(([key, d]) => ({ key, kind: d.kind, name: d.name, by: d.by, site: d.site, icon: d.icon || '', price: d.price, desc: d.desc, keyUrl: d.keyUrl || '', needsKey: d.kind === 'api' || Boolean(d.keyEnv), get: d.get || '', model: d.model || '', url: d.kind === 'api' ? d.url : '' }));
+  return Object.entries(EXTRA).map(([key, d]) => ({ key, kind: d.kind, name: d.name, by: d.by, site: d.site, icon: d.icon || '', price: d.price, desc: d.desc, keyUrl: d.keyUrl || '', needsKey: d.kind === 'api' || Boolean(d.keyEnv), get: d.get || '', more: Boolean(d.more), count: d.count || 0, model: d.model || '', url: d.kind === 'api' ? d.url : '' }));
 }
 
 export function extraModels() {

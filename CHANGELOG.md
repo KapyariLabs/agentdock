@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Coordinator page: a live family tree of your chats, projects and sub-sessions. Brackets redraw smoothly as chats start and end, and a pulse runs along the line when the Coordinator and a chat message each other. Filter by age (24 hours to all). New session and Clear buttons; one chat called Coordinator, no title.
+- Sub-sessions: any agent can split a job into helper chats (session_spawn / session_message / session_list / session_stop). They show nested under the parent with a bendy line and report back when done.
+- Stop really stops: the whole process tree ends, and the Coordinator can't restart a chat you stopped until you send a message there yourself.
+- Compact: the context shows the summary plus the agent's setup (not 0), messages from before the compact fold away, and auto-compact is always on (default 250K or 85% of the model's space).
+- Projects open as their own page (Overview, Project.md, Memory, Chats, Manager). Each project has a shared Project.md every agent reads. A project manager (a copy of the Coordinator for one project) replaces the Conductor.
+- Add an agent: 311 agents (every OpenAI-style provider from models.dev), filters (Subscriptions, API keys, Coding apps, On this PC, Websites, Free), a table, and a live Connect flow that checks your key.
+- Agents no longer open their own "automated test" Chrome: browser add-ons that do that are switched off inside AgentDock, and agents use your Chrome through the extension or AgentDock's built-in browser (its Browser tab opens by itself).
+- Replies type in quickly instead of appearing all at once. Maker logos fill their circles. The waves show behind every page. Plugins moved into More; Coordinator sits above Agents. The language list shows flags.
+- Extension 2.0.7: a Connect / Connected button instead of the chain icon; agents outside AgentDock show their logo in Tabs.
 - Two sessions on the same agent each get their own Chrome tab group ("Claude", "Claude 2", same colour), so you can see which session uses which tab.
 - The "controlling this tab" label stays the same size on zoomed-out pages (spreadsheets).
 - Tabs an agent is using have a softer pulsing edge glow, the moving lines round the page edge are gone (a light now runs round the label instead), and the "controlling this tab" label shows the agent logo properly.

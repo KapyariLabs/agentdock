@@ -1016,6 +1016,8 @@ export async function runAgentChat(id, prompt, opts = {}) {
     else { args.push('--allowedTools', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'mcp__kapyari-chrome-hub'); if (!talkOnly) for (const d of extraDirs) args.push('--add-dir', d); }
     // Anything not allowed above shows the user an Allow / Deny card in the chat instead of failing quietly.
     if (!talkOnly) args.push('--permission-prompt-tool', 'mcp__kapyari-chrome-hub__approval_prompt');
+    // Never a separate automated Chrome: browser work goes through the hub (real Chrome via the extension, or AgentDock's own browser).
+    args.push('--disallowedTools', 'mcp__chrome-devtools', 'mcp__chrome_devtools', 'mcp__playwright', 'mcp__puppeteer', 'mcp__browsermcp');
     for (const d of new Set(pics.map((f) => path.dirname(f)))) args.push('--add-dir', d);
     let j = null;
     let sid = sessionId;
@@ -1059,7 +1061,12 @@ export async function runAgentChat(id, prompt, opts = {}) {
     // Cards (ask_user / request_access) wait for the user, so the hub tools may take a while.
     try {
       const cfgHome = env.CODEX_HOME || p.config_dir || path.join(os.homedir(), '.codex');
-      if (fs.readFileSync(path.join(cfgHome, 'config.toml'), 'utf8').includes('[mcp_servers.kapyari_chrome_hub]')) common.push('-c', 'mcp_servers.kapyari_chrome_hub.tool_timeout_sec=3600', '-c', 'mcp_servers.kapyari_chrome_hub.env_vars=["AGENTDOCK_SESSION"]');
+      const toml = fs.readFileSync(path.join(cfgHome, 'config.toml'), 'utf8');
+      if (toml.includes('[mcp_servers.kapyari_chrome_hub]')) common.push('-c', 'mcp_servers.kapyari_chrome_hub.tool_timeout_sec=3600', '-c', 'mcp_servers.kapyari_chrome_hub.env_vars=["AGENTDOCK_SESSION"]');
+      // Browser add-ons that open their own test Chrome window: off inside AgentDock (the hub drives the real Chrome or the built-in browser).
+      for (const m of toml.matchAll(/^\[mcp_servers\.([\w-]*(?:chrome[_-]?devtools|playwright|puppeteer|browser[_-]?use|browsermcp|node_repl)[\w-]*)\]/gim)) common.push('-c', `mcp_servers.${m[1]}.enabled=false`);
+      // Codex app browser plugins (they open a separate automated Chrome): off here too.
+      for (const pl of ['browser@openai-bundled', 'unified-computer-use@openai-bundled']) if (toml.includes(`[plugins."${pl}"]`)) common.push('-c', `plugins."${pl}".enabled=false`);
     } catch {}
     // "exec resume" doesn't take --approve-for-me / --add-dir itself, so they go on "exec" before it.
     const workFlags = [];

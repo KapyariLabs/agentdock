@@ -63,6 +63,12 @@ export const tools = [
   tool('coord_compact', 'Coordinator only: compact a long chat into a summary so it stays fast and cheap. auto=true makes it compact itself after every reply (auto=false turns that off). now=false only changes the auto setting.', { chat_id: str('Chat id from coord_chats', 40), auto: optBool('Compact after every reply from now on'), now: optBool('Compact right now (default true)') }, ['chat_id']),
   tool('coord_new', 'Coordinator only: start a new chat with an agent and a first message. It runs in Ask first mode.', { text: str('First message for the new chat', 4000), agent: str('Agent id from coord_chats (default: another ready agent)', 80), model: str('Optional model id', 80), title: str('Optional short title', 60), project: str('Optional project id', 40) }, ['text']),
 
+  // Sub-sessions: any AgentDock chat can split work into helper chats (shown as branches under it).
+  tool('session_spawn', 'Start a sub-session: a helper chat that works on part of your job in parallel. Its final report comes back to you as a message. Use for independent pieces (research, a separate file, a check). You can carry on yourself or just steer.', { task: str('What the sub-session should do, with enough detail to work alone', 6000), title: str('Short title shown in the chat tree', 60), agent: str('Agent id from session_list (default: the same agent as you)', 80), model: str('Optional model id', 80), report: optBool('Send its final report back to you (default true)') }, ['task']),
+  tool('session_list', 'List your parent chat (if you are a sub-session), your sub-sessions with their state and last reply, and the agents that are ready.'),
+  tool('session_message', 'Send a message to your parent chat or one of your sub-sessions. Queues if it is busy.', { session_id: str('Sub-session id (leave out to message your parent)', 40), text: str('The message', 4000) }, ['text']),
+  tool('session_stop', 'Stop one of your sub-sessions.', { session_id: str('Sub-session id', 40) }, ['session_id']),
+
   // Tab discovery & multi-agent coordination
   tool(
     'browser_tabs',

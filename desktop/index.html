@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AgentDock</title>
-  <link rel="icon" href="/desktop/favicon.png?v=39" />
-  <link rel="stylesheet" href="/desktop/app.css?v=39" />
-  <link rel="stylesheet" href="/desktop/app-light.css?v=39" />
+  <link rel="icon" href="/desktop/favicon.png?v=41" />
+  <link rel="stylesheet" href="/desktop/app.css?v=41" />
+  <link rel="stylesheet" href="/desktop/app-light.css?v=41" />
 </head>
 <body>
   <script>if (window.chrome && window.chrome.webview) document.documentElement.classList.add('native');
@@ -70,13 +70,13 @@
       } else sp.classList.add('snap');
     };
     img.onerror = function () { sp.classList.add('snap'); };
-    img.src = '/desktop/splash-pieces.png?v=39';
+    img.src = '/desktop/splash-pieces.png?v=41';
   })();
   </script>
   <header class="top drag" id="top">
     <div class="top-left">
       <button class="icon-btn" id="side-toggle" title="Show or hide chats" type="button"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></svg></button>
-      <span class="brand"><img src="/desktop/icon.png?v=39" alt="" />AgentDock</span>
+      <span class="brand"><img src="/desktop/icon.png?v=41" alt="" />AgentDock</span>
     </div>
     <div class="bar-title" id="bar-title"></div>
     <div class="top-right">
@@ -110,10 +110,11 @@
           <button class="side-btn" id="open-group" type="button"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6M18 14.4c1.6.7 2.7 2.2 3 4.6"/></svg><span>New group chat</span><kbd>Ctrl G</kbd></button>
           <div class="side-gap"></div>
           <button class="side-btn" id="open-projects" type="button"><svg viewBox="0 0 24 24"><path d="M3.5 7.5 12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5 12 11.5l8.5-4M12 11.5v9"/></svg><span>Projects</span></button>
+          <button class="side-btn" id="open-coord" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M12 8v3.5M12 11.5H5.5V16M12 11.5h6.5V16"/></svg><span>Coordinator</span><em id="coord-live" class="side-live-dot hidden"></em></button>
           <button class="side-btn" id="open-agents" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span>Agents</span></button>
-          <button class="side-btn" id="open-plugins" type="button"><svg viewBox="0 0 24 24"><path d="M9 3.5v4M15 3.5v4"/><path d="M6.5 7.5h11v4a5.5 5.5 0 0 1-11 0z"/><path d="M12 17v3.5"/></svg><span>Plugins</span></button>
           <button class="side-btn more-btn" id="side-more-btn" type="button" aria-expanded="false" aria-controls="side-more"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></svg><span>More</span><svg class="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
           <div class="side-more" id="side-more"><div class="side-more-in">
+          <button class="side-btn" id="open-plugins" type="button"><svg viewBox="0 0 24 24"><path d="M9 3.5v4M15 3.5v4"/><path d="M6.5 7.5h11v4a5.5 5.5 0 0 1-11 0z"/><path d="M12 17v3.5"/></svg><span>Plugins</span></button>
           <button class="side-btn" id="open-scripts" type="button"><svg viewBox="0 0 24 24"><path d="m8 9-3 3 3 3M16 9l3 3-3 3M13.5 6l-3 12"/></svg><span>Scripts<em class="beta-tag">BETA</em></span></button>
           <button class="side-btn" id="open-schedules" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Schedules</span><em id="sched-n" class="side-n hidden"></em></button>
           <button class="side-btn" id="open-github" type="button"><svg viewBox="0 0 24 24"><circle cx="6.5" cy="5.5" r="2"/><circle cx="6.5" cy="18.5" r="2"/><circle cx="17.5" cy="8.5" r="2"/><path d="M6.5 7.5v9M17.5 10.5c0 4-5 3-9.5 6.5"/></svg><span>GitHub</span></button>
@@ -149,10 +150,10 @@
   <div class="toasts" id="toasts"></div>
 
   <script>window['__HUB' + '_TOKEN__'] = "__HUB_TOKEN__";</script>
-  <script src="/desktop/bg-waves.js?v=39"></script>
-  <script src="/desktop/logos.js?v=39"></script>
-  <script src="/desktop/i18n.js?v=39"></script>
-  <script src="/desktop/tour.js?v=39"></script>
-  <script src="/desktop/app.js?v=39"></script>
+  <script src="/desktop/bg-waves.js?v=41"></script>
+  <script src="/desktop/logos.js?v=41"></script>
+  <script src="/desktop/i18n.js?v=41"></script>
+  <script src="/desktop/tour.js?v=41"></script>
+  <script src="/desktop/app.js?v=41"></script>
 </body>
 </html>

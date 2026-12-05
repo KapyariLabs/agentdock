@@ -240,7 +240,9 @@
   function av(p, cls = '', busy = false) {
     if (!p) return `<span class="av ${cls}"><span class="letter">?</span></span>`;
     const pic = p.site ? `<img src="${esc(p.icon ? `https://cdn.simpleicons.org/${encodeURIComponent(p.icon)}/white` : `https://www.google.com/s2/favicons?domain=${encodeURIComponent(p.site)}&sz=64`)}" alt="" onerror="this.onerror=null;this.src='https://www.google.com/s2/favicons?domain=${esc(p.site)}&sz=64'" />` : '';
-    const logo = LOGOS[p.provider] || pic || `<span class="letter">${esc(nameOf(p)[0] || '?')}</span>`;
+    // Crop the padding out of the maker logos so they fill the circle (they looked tiny).
+    const crop = (svg) => String(svg || '').replace('viewBox="-11.5 -11.5 123 123"', 'viewBox="-4 -4 108 108"').replace('viewBox="0 0 40 40"', 'viewBox="5 5 30 30"');
+    const logo = (LOGOS[p.provider] ? crop(LOGOS[p.provider]) : '') || pic || `<span class="letter">${esc(nameOf(p)[0] || '?')}</span>`;
     const off = !ready(p) && !busy ? ' off' : '';
     return `<span class="av ${cls}${busy ? ' spin' : ''}${off}" style="--c:${colorOf(p)}">${logo}</span>`;
   }
@@ -250,7 +252,7 @@
     if (p) return av(p, cls);
     const prov = (String(id || '').match(/^(claude|codex|grok|gemini|antigravity)/i) || [])[1]?.toLowerCase();
     const key = prov === 'antigravity' ? 'gemini' : prov;
-    return key && LOGOS[key] ? `<span class="av ${cls}">${LOGOS[key]}</span>` : av(null, cls);
+    return key && LOGOS[key] ? `<span class="av ${cls}">${String(LOGOS[key]).replace('viewBox="-11.5 -11.5 123 123"', 'viewBox="-4 -4 108 108"').replace('viewBox="0 0 40 40"', 'viewBox="5 5 30 30"')}</span>` : av(null, cls);
   }
   const groupState = (id) => { for (const g of S.groups) { const st = g.run?.running && g.run.status?.[id]; if (st && (st.state === 'thinking' || st.state === 'working')) return st; } return null; };
   const busyOf = (id) => S.sessions.some((x) => x.account === id && x.busy) || Boolean(groupState(id)) || S.chromeUsers.includes(id);
@@ -416,7 +418,8 @@
     const p = profile(x.account);
     const pj = projectById(x.project);
     const sub = x.busy ? `<span class="rb">${x.steps?.length ? 'Working' : 'Thinking'}…</span>` : `<span class="rd">${esc(ago(x.updated))}</span>`;
-    return `<div class="row${S.view === 'chat' && S.curId === x.id ? ' on' : ''}${S.sel.has(x.id) ? ' picked' : ''}" data-open="${esc(x.id)}" draggable="true">
+    const depth = kidDepth(x);
+    return `<div class="row${depth ? ` kid d${Math.min(depth, 2)}` : ''}${S.view === 'chat' && S.curId === x.id ? ' on' : ''}${S.sel.has(x.id) ? ' picked' : ''}" data-open="${esc(x.id)}" draggable="true">${depth ? '<i class="kid-line" aria-hidden="true"></i>' : ''}
       ${selPic(x.id, av(p, 'sm', x.busy))}
       <span class="rt" title="${esc(nameFor(x.account) + (pj ? ' · ' + pj.name : '') + ' · ' + (x.busy ? 'working now' : ago(x.updated)))}"><span class="rl">${esc(x.title || 'New chat')}</span></span>${x.busy ? '<span class="r-busy"></span>' : ''}
       <span class="acts"><button data-rm="arch|${esc(x.id)}" title="${x.archived ? 'Move back from archive' : 'Archive'}" type="button">${x.archived ? I.unarchive : I.archive}</button><button data-rowmenu="c|${esc(x.id)}" title="More" type="button">${I.vmore}</button></span>
@@ -447,18 +450,29 @@
     </div>`;
   }
   const itemRow = (it) => (it.g ? groupRow(it.g) : chatRow(it.x));
+  // Sub-sessions sit right under the chat that started them, joined by a bendy line.
+  function kidDepth(x) { let d = 0, y = x; while (y?.parent && d < 3) { y = S.sessions.find((z) => z.id === y.parent); if (!y) break; d++; } return d; }
+  function nestKids(list) {
+    const byId = new Map(list.map((it) => [it.id, it]));
+    const out = [], seen = new Set();
+    const add = (it) => { if (seen.has(it.id)) return; seen.add(it.id); out.push(it); for (const k of list) if (k.x?.parent === it.id) add(k); };
+    for (const it of list) if (!it.x?.parent || !byId.has(it.x.parent)) add(it);
+    for (const it of list) add(it);
+    return out;
+  }
   function sideItems() {
     const q = S.q.toLowerCase();
-    const list = S.sessions.filter((x) => !x.coord && Boolean(x.archived) === S.showArchived && (!q || (x.title + ' ' + x.last + ' ' + nameFor(x.account) + ' ' + (projectById(x.project)?.name || '')).toLowerCase().includes(q)));
+    const list = S.sessions.filter((x) => !x.coord && !x.pm && Boolean(x.archived) === S.showArchived && (!q || (x.title + ' ' + x.last + ' ' + nameFor(x.account) + ' ' + (projectById(x.project)?.name || '')).toLowerCase().includes(q)));
     const groups = S.groups.filter((g) => Boolean(g.archived) === S.showArchived).filter((g) => !q || (g.title + ' ' + g.last + ' ' + g.agents.map((a) => nameFor(a.id)).join(' ')).toLowerCase().includes(q));
-    return [...list.map((x) => ({ x, id: x.id, busy: x.busy, when: x.updated })), ...groups.map((g) => ({ g, id: g.id, busy: g.run?.running, when: g.updated }))]
-      .sort((a, b) => (b.busy ? 1 : 0) - (a.busy ? 1 : 0) || String(b.when).localeCompare(String(a.when)));
+    return nestKids([...list.map((x) => ({ x, id: x.id, busy: x.busy, when: x.updated })), ...groups.map((g) => ({ g, id: g.id, busy: g.run?.running, when: g.updated }))]
+      .sort((a, b) => (b.busy ? 1 : 0) - (a.busy ? 1 : 0) || String(b.when).localeCompare(String(a.when))));
   }
   function renderSide() {
-    const moreOpen = store.get('moreOpen', false) || ['scripts', 'schedules', 'github'].includes(S.view);
+    const inMore = ['scripts', 'schedules', 'github', 'plugins'];
+    const moreOpen = store.get('moreOpen', false) || inMore.includes(S.view);
     $('side-more').classList.toggle('open', moreOpen);
     $('side-more-btn').setAttribute('aria-expanded', moreOpen);
-    $('side-more-btn').classList.toggle('has-on', ['scripts', 'schedules', 'github'].includes(S.view));
+    $('side-more-btn').classList.toggle('has-on', inMore.includes(S.view));
     const tab = S.sideTab;
     $('side').dataset.tab = tab;
     document.querySelectorAll('[data-stab]').forEach((b) => { b.classList.toggle('on', b.dataset.stab === tab); b.setAttribute('aria-selected', b.dataset.stab === tab); });
@@ -496,9 +510,10 @@
     // Menu tab: what is running right now, and the last few chats.
     const live = items.filter((it) => it.busy && !it.x?.archived);
     const recent = items.filter((it) => !it.busy && !it.x?.archived).slice(0, 5);
-    const co = S.hubSettings.coordinator || {}; const coX = S.sessions.find((y) => y.coord);
-    const coRow = co.on && co.account ? `<button class="co-row${S.view === 'chat' && coX && S.curId === coX.id ? ' on' : ''}" data-coord-open type="button" title="The Coordinator keeps your other chats in check">${av(profile(co.account), 'xs')}<span class="co-n"><b>Coordinator</b><small>${esc(nameFor(co.account))}${co.watch ? ' · watching' : ''}</small></span>${coX?.busy ? '<span class="ad-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : ''}</button>` : '';
-    put($('side-live'), `${coRow}${nSel ? `<div class="bulk in-menu">${bulkHtml}</div>` : ''}${live.length ? `<div class="sec-h">Working now</div>${live.map(itemRow).join('')}` : ''}${recent.length ? `<div class="sec-h">Recent<button class="link-btn" data-stab="chats" type="button">All chats</button></div>${recent.map(itemRow).join('')}` : ''}`);
+    const coX = S.sessions.find((y) => y.coord);
+    $('coord-live')?.classList.toggle('hidden', !coX?.busy);
+    $('open-coord')?.classList.toggle('on', S.view === 'chat' && Boolean(coX) && S.curId === coX.id);
+    put($('side-live'), `${nSel ? `<div class="bulk in-menu">${bulkHtml}</div>` : ''}${live.length ? `<div class="sec-h">Working now</div>${live.map(itemRow).join('')}` : ''}${recent.length ? `<div class="sec-h">Recent<button class="link-btn" data-stab="chats" type="button">All chats</button></div>${recent.map(itemRow).join('')}` : ''}`);
 
     // One slim row per agent: face, name, a status dot and a word. Folds away.
     const ordered = orderedProfiles().filter((p) => ready(p) || busyOf(p.id));
@@ -682,7 +697,7 @@
     const L = (window.AD_I18N?.langs || [['en', 'English']]);
     const curName = (L.find((l) => l[0] === S.lang) || L[0])[1];
     const html = langs
-      ? `<button class="am-i am-back" data-acct-back type="button">${I.left}<span>Language</span></button><div class="sep"></div><div class="am-langs">${L.map(([k, n]) => `<button class="am-i${k === S.lang ? ' on' : ''}" data-lang="${k}" type="button"><span>${esc(n)}</span>${k === S.lang ? I.tick : ''}</button>`).join('')}</div>`
+      ? `<button class="am-i am-back" data-acct-back type="button">${I.left}<span>Language</span></button><div class="sep"></div><div class="am-langs">${L.map(([k, n]) => `<button class="am-i${k === S.lang ? ' on' : ''}" data-lang="${k}" type="button"><img class="am-flag" src="https://flagcdn.com/w40/${({ en: 'gb', ja: 'jp', ko: 'kr', zh: 'cn', hi: 'in', uk: 'ua', cs: 'cz', sv: 'se', da: 'dk', el: 'gr', vi: 'vn', he: 'il', ar: 'sa', ms: 'my', fa: 'ir', bn: 'bd', ur: 'pk', sw: 'ke', fil: 'ph', 'pt-BR': 'br' })[k] || k}.png" alt="" loading="lazy" /><span>${esc(n)}</span>${k === S.lang ? I.tick : ''}</button>`).join('')}</div>`
       : `<button class="am-i" data-acct="usage" type="button">${I.gauge}<span>Allowances</span></button>
         <button class="am-i" data-acct="settings" type="button">${I.gear}<span>Settings</span><kbd>Ctrl ,</kbd></button>
         <button class="am-i" data-acct-langs type="button">${I.lang}<span>Language</span><em class="am-val">${esc(curName)}</em>${I.right}</button>
@@ -880,13 +895,47 @@
     if (lastT) return { title: lastT, sub: m.th ? m.th : '' };
     return { title: 'Thinking', sub: '' };
   }
+  // Replies type themselves out (fast) instead of appearing all at once. Only replies that arrive while you watch.
+  if (!S.typer) S.typer = { seen: new Map(), born: new Map(), start: Date.now() };
+  function typeIn(html, key, skipWords = 0) {
+    if (document.documentElement.classList.contains('less-motion')) return html;
+    const born = S.typer.born.get(key);
+    if (!born || Date.now() - born > 9000) return html;
+    const tpl = document.createElement('template'); tpl.innerHTML = html;
+    const walk = document.createTreeWalker(tpl.content, NodeFilter.SHOW_TEXT);
+    const nodes = []; while (walk.nextNode()) nodes.push(walk.currentNode);
+    const total = nodes.reduce((n, t) => n + (t.nodeValue.match(/\S+/g) || []).length, 0);
+    const step = Math.max(4, Math.min(22, 2600 / Math.max(1, total - skipWords)));
+    let i = 0;
+    for (const t of nodes) {
+      if (!t.nodeValue.trim()) continue;
+      const frag = document.createDocumentFragment();
+      for (const part of t.nodeValue.split(/(\s+)/)) {
+        if (!part) continue;
+        if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(part)); continue; }
+        const sp = document.createElement('span'); sp.className = 'tw'; sp.textContent = part;
+        if (i >= skipWords) sp.style.animationDelay = Math.round((i - skipWords) * step) + 'ms'; else sp.className = 'tw done';
+        frag.appendChild(sp); i++;
+      }
+      t.parentNode.replaceChild(frag, t);
+    }
+    return tpl.innerHTML;
+  }
   function threadHtml(x) {
     let html = '', prevUser = null;
     const all = x.messages || [];
     all.forEach((m, idx) => { m.__i = idx; });
     const lastA = [...all].reverse().find((m) => m.role === 'assistant');
-    const from = S.showAll.has(x.id) ? 0 : Math.max(0, all.length - WINDOW);
-    if (from > 0) html += `<button class="earlier" data-earlier type="button">Show ${from} earlier message${from > 1 ? 's' : ''}</button>`;
+    // Mark replies that are new since this chat was first drawn, so they type in.
+    const seenN = S.typer.seen.get(x.id);
+    if (seenN == null) S.typer.seen.set(x.id, all.length);
+    else if (all.length > seenN) { for (let k = seenN; k < all.length; k++) if (all[k].role === 'assistant') S.typer.born.set(x.id + ':' + k, Date.now()); S.typer.seen.set(x.id, all.length); }
+    // After a compact, the old messages fold away (the summary carries on), like Claude Code does.
+    let lastCompact = -1;
+    for (let k = all.length - 1; k >= 0; k--) if (all[k].role === 'note' && (all[k].compact || /^Chat compacted/.test(all[k].text || ''))) { lastCompact = k; break; }
+    const cut = S.showAll.has(x.id) ? 0 : Math.max(0, all.length - WINDOW, lastCompact > 0 ? lastCompact : 0);
+    const from = cut;
+    if (from > 0) html += `<button class="earlier" data-earlier type="button">${lastCompact > 0 && from === lastCompact ? `${from} message${from > 1 ? 's' : ''} from before the compact · Show` : `Show ${from} earlier message${from > 1 ? 's' : ''}`}</button>`;
     for (const m of all.slice(from)) {
       if (m.role === 'user') {
         prevUser = m;
@@ -926,7 +975,9 @@
       }
       const pics = m.images?.length ? `<div class="pics">${m.images.map((i) => `<img src="/media/${esc(i.id)}" alt="${esc(i.name)}" data-zoom="/media/${esc(i.id)}" loading="lazy" />`).join('')}</div>` : '';
       const mem = m.remembered?.length ? `<div class="memo">${I.brain}<span>Saved to team memory: ${m.remembered.map(esc).join(' · ')}</span></div>` : '';
-      html += `<div class="msg" data-key="m${m.__i}">${who}${m.plan ? planHtml(m.plan, false) : ''}${steps}<div class="ai">${md(m.text)}</div>${pics}${m.steps?.length ? filesCard(m.steps) : ''}${mem}${msgActs(x, m, m === lastA)}</div>`;
+      const tkey = x.id + ':' + m.__i;
+      const body = S.typer.born.has(tkey) ? typeIn(md(m.text), tkey, S.typer.partialWords?.[x.id] || 0) : md(m.text);
+      html += `<div class="msg" data-key="m${m.__i}">${who}${m.plan ? planHtml(m.plan, false) : ''}${steps}<div class="ai">${body}</div>${pics}${m.steps?.length ? filesCard(m.steps) : ''}${mem}${msgActs(x, m, m === lastA)}</div>`;
     }
     if (x.busy) {
       const p = profile(x.account);
@@ -940,6 +991,8 @@
         ${(x.asks || []).map(cardHtml).join('')}
         ${x.partial ? `<div class="ai streaming">${md(x.partial)}<span class="caret"></span></div>` : ''}</div>`;
     }
+    // Words already shown while streaming don't type in again.
+    (S.typer.partialWords ||= {})[x.id] = x.busy && x.partial ? (String(x.partial).match(/\S+/g) || []).length : (x.busy ? 0 : S.typer.partialWords[x.id] || 0);
     return html;
   }
 
@@ -1079,9 +1132,13 @@
     if (stage.__mode !== 'thread:' + x.id) {
       stage.__mode = 'thread:' + x.id;
       stage.__h = null;
-      stage.innerHTML = `<div class="scroll" id="scroll"><div class="col" id="thread"></div></div><div id="comp"></div>`;
+      stage.innerHTML = x.coord
+        ? `<div class="coordp"><section class="co-tree" id="co-tree"></section><section class="co-chat"><div class="co-chat-h"><b>Coordinator</b><span class="grow"></span><button class="co-hb" data-co-clear type="button" title="Clear the messages on screen. The Coordinator keeps what it knows.">Clear</button><button class="co-hb" data-co-new type="button" title="Start a fresh Coordinator session">${I.plus}New session</button></div><div class="scroll" id="scroll"><div class="col" id="thread"></div></div><div id="comp"></div></section></div>`
+        : `<div class="scroll" id="scroll"><div class="col" id="thread"></div></div><div id="comp"></div>`;
       $('scroll').__stick = true;
+      if (x.coord) { S.coTree = S.coTree || { nodes: [], flows: [], seenFlows: new Set() }; loadCoordTree(); }
     }
+    if (x.coord) renderCoordTree();
     const sc = $('scroll');
     const near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
     if (put($('thread'), threadHtml(x)) && (near || sc.__stick)) { sc.scrollTop = sc.scrollHeight; sc.__stick = false; }
@@ -1543,7 +1600,7 @@
     const planName = p.plan && !/_/.test(p.plan) ? p.plan[0].toUpperCase() + p.plan.slice(1) : '';
     const sub = [PROV[p.provider] || p.label || p.provider, p.email, planName].filter(Boolean);
     const details = [['Type', kindOf(p)], ['Account', p.id], p.email ? ['Email', p.email] : null, planName ? ['Plan', planName] : null, p.price ? ['Price', p.price] : null].filter(Boolean);
-    put(stage, `<div class="page solid"><div class="agd">
+    put(stage, `<div class="page"><div class="agd two"><div class="agd-main">
       <button class="agd-back" data-back="agents" type="button">${I.left}Agents</button>
       <header class="agd-head">
         ${av(p, 'lg')}
@@ -1553,10 +1610,6 @@
       <p class="agd-state"><span class="ags ${st.tone}">${esc(st.text)}</span></p>
       ${showSign ? codeBlock(p, af) : ''}
       <section class="agd-sec"><h2>Allowance</h2>${uses || `<p class="agd-none">${esc(noUsageText(p))}</p>`}</section>
-      <section class="agd-sec"><h2>Chats<span>${items.length}</span></h2>
-        ${shown.length ? `<div class="agd-chats">${shown.map(chatRow).join('')}</div>` : `<p class="agd-none">No chats with ${esc(nameOf(p))} yet.</p>`}
-        ${items.length > shown.length ? `<button class="link-btn agd-more" data-agent-more type="button">Show ${Math.min(20, items.length - shown.length)} more</button>` : ''}
-      </section>
       <section class="agd-sec"><h2>Settings</h2>
         <div class="agd-row"><label class="agd-l" for="a-name">Name</label><div class="agd-field"><input id="a-name" value="${esc(p.nickname || '')}" placeholder="${esc(nameOf(p))}" maxlength="24" /><button class="btn ghost sm" data-save-name="${esc(p.id)}" type="button">Save</button></div></div>
         <div class="agd-row"><span class="agd-l">Colour</span><div><div class="swatches">${Object.entries(COLORS).map(([k, c]) => `<button class="sw${p.chrome_color === k ? ' on' : ''}" style="--c:${c}" data-color="${k}" data-for="${esc(p.id)}" title="${k[0].toUpperCase() + k.slice(1)}" type="button"></button>`).join('')}</div><p class="agd-fine">Its Chrome tabs are marked in this colour.</p></div></div>
@@ -1568,6 +1621,11 @@
         ${!p.extra && p.provider !== 'gemini' && ready(p) && !af ? `<button class="link-btn" data-signin="${esc(p.id)}" type="button">Sign in with a different account</button>` : '<span></span>'}
         ${p.is_default || p.provider === 'gemini' ? '' : `<button class="agd-remove" data-remove="${esc(p.id)}" type="button">Remove ${esc(nameOf(p))}</button>`}
       </footer>
+      </div>
+      <aside class="agd-side"><h2>Chats<span>${items.length}</span></h2>
+        ${shown.length ? `<div class="agd-chats">${shown.map(chatRow).join('')}</div>` : `<p class="agd-none">No chats with ${esc(nameOf(p))} yet.</p>`}
+        ${items.length > shown.length ? `<button class="link-btn agd-more" data-agent-more type="button">Show ${Math.min(20, items.length - shown.length)} more</button>` : ''}
+      </aside>
     </div></div>`);
   }
   const KIND = { cli: ['Coding apps', 'Installed for you. Paste a free key and it is ready.'], web: ['Websites', 'Nothing to install. Just be signed in to the site in Chrome.'], local: ['On this PC', 'Free and private. Runs on your own computer.'], api: ['With an API key', 'Paste a key from the service. Many have free tiers.'] };
@@ -1579,6 +1637,7 @@
     const b = brandOf(c);
     if (b === 'grok' && LOGOS.grok) return `<span class="${cls} svg">${LOGOS.grok}</span>`;
     if (b) return `<img class="${cls}" src="/desktop/brand/${b}.svg" alt="" />`;
+    if (c.site) return `<img class="${cls} fav" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(c.site)}&sz=64" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'${cls} mono',textContent:'${esc((c.name || '?')[0]).replace(/'/g, '')}'}))" />`;
     return `<span class="${cls} mono">${esc((c.name || '?')[0])}</span>`;
   }
   function extraLogo(c, big = false) {
@@ -1608,33 +1667,90 @@
       { key: 'grok', name: 'Grok', by: 'xAI', site: 'grok.com', price: 'SuperGrok plan', desc: 'Grok Build on your SuperGrok plan.', builtin: true, kind: 'sub' },
     ];
     const all = [...main, ...(S.extras || [])];
-    const found = all.filter(match);
-    let body = '';
-    if (q) body = `<div class="bn-grid">${found.map((c) => banner(c)).join('') || '<p class="pg-empty">No agents match.</p>'}</div>`;
-    else {
-      body = `<div class="bn-feat">${main.map((c) => banner(c, true)).join('')}</div>`;
-      for (const k of ['cli', 'local', 'api', 'web']) {
-        const group = (S.extras || []).filter((c) => c.kind === k);
-        if (!group.length) continue;
-        body += `<section class="bn-sec"><div class="bn-sh"><h2>${KIND[k][0]}</h2><p>${KIND[k][1]}</p></div><div class="bn-grid">${group.map((c) => banner(c)).join('')}</div></section>`;
-      }
-    }
-    put($('stage'), `<div class="page solid"><div class="addp">
+    // Filters along the top: what kind of sign-in each agent needs.
+    const F = [['all', 'All'], ['sub', 'Subscriptions'], ['api', 'API keys'], ['cli', 'Coding apps'], ['local', 'On this PC'], ['web', 'Websites'], ['free', 'Free']];
+    const fk = S.addF || 'all';
+    const inF = (c) => fk === 'all' || (fk === 'free' ? /free/i.test(c.price) : fk === 'sub' ? c.kind === 'sub' : c.kind === fk);
+    const found = all.filter((c) => match(c) && inF(c));
+    const featured = !q && (fk === 'all' || fk === 'sub') ? main : [];
+    const rest = found.filter((c) => !featured.includes(c));
+    const lim = S.addLimit || 80;
+    const typeName = { sub: 'Subscription', api: 'API key', cli: 'Coding app', local: 'On this PC', web: 'Website' };
+    const act = (c) => { const added = S.profiles.filter((p) => p.provider === c.key).length; return added && !c.builtin ? `<span class="adt-on">${I.tick}Added</span>` : `<button class="adt-btn" data-${c.builtin ? 'add' : 'xadd'}="${esc(c.key)}" type="button">${added ? 'Add another' : 'Connect'}</button>`; };
+    const trow = (c) => `<div class="adt-row" data-key="ad-${esc(c.key)}"><span class="adt-name"><span class="adt-logo">${brandMark(c, 'adt-mark')}</span><span class="adt-nt"><b>${esc(c.name)}</b><small>${esc(c.desc || '')}</small></span></span><span class="adt-type">${esc(typeName[c.kind] || '')}</span><span class="adt-price${/free/i.test(c.price) ? ' free' : ''}">${esc(c.price || '')}</span><span class="adt-act">${act(c)}</span></div>`;
+    const body = `${featured.length ? `<div class="bn-feat even">${featured.map((c) => banner(c)).join('')}</div>` : ''}
+      <div class="adt"><div class="adt-row head"><span class="adt-name">Agent</span><span class="adt-type">Type</span><span class="adt-price">Price</span><span class="adt-act"></span></div>
+      ${rest.slice(0, lim).map(trow).join('') || '<p class="pg-empty">No agents match.</p>'}</div>
+      ${rest.length > lim ? `<button class="more-line adt-more" data-add-more type="button">Show ${Math.min(120, rest.length - lim)} more of ${rest.length - lim}</button>` : ''}`;
+    put($('stage'), `<div class="page"><div class="addp">
       <button class="pg-back" data-back="agents" type="button">${I.left}Agents</button>
-      <header class="add-hero"><div><h1>Add an agent</h1><p>Most connect in two clicks. Plenty are free.</p></div>
+      <header class="add-hero"><div><h1>Add an agent</h1><p>${all.length} agents. Most connect in two clicks, and plenty are free.</p></div>
         <label class="psearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="add-q" placeholder="Search ${all.length} agents" value="${esc(S.addQ || '')}" autocomplete="off" /></label></header>
+      <div class="ftabs add-f">${F.map(([k, l]) => `<button class="${fk === k ? 'on' : ''}" data-add-f="${k}" type="button">${l}<em>${all.filter((c) => k === 'all' || (k === 'free' ? /free/i.test(c.price) : k === 'sub' ? c.kind === 'sub' : c.kind === k)).length}</em></button>`).join('')}</div>
       ${waiting.length ? `<div class="al-wait">${waiting.map((p) => `<div class="wait-row">${av(p, 'sm')}<span class="grow">${esc(nameOf(p))} is waiting for you to finish signing in.</span><button class="btn sm ghost" data-agent="${esc(p.id)}" type="button">Open</button></div>`).join('')}</div>` : ''}
       ${body}
     </div></div>`);
     renderXSheet();
   }
   // Small sheet for agents that need a key or model before they're added.
+  // Connecting an agent: live steps with spinners and real checks, then a clear result (no instant toast).
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function connectFlow(key, body) {
+    const c = S.extras?.find((x) => x.key === key);
+    if (!c) return;
+    const steps = c.kind === 'api' ? ['Checking your key', `Talking to ${c.name}`, 'Saving it on this PC', 'Ready to chat']
+      : c.kind === 'cli' ? ['Getting things ready', `Installing ${c.name}`, 'Setting it up', 'Ready to chat']
+      : c.kind === 'local' ? [`Looking for ${c.name} on this PC`, 'Reading its models', 'Ready to chat']
+      : [`Opening ${c.site} in your Chrome`, 'Linking the chat', 'Ready to chat'];
+    S.conn = { key, steps, i: 0, ok: null, msg: '', started: true }; S.xOpen = key; renderXSheet();
+    const adv = async (ms = 380) => { await sleep(ms); if (S.conn?.key !== key) throw new Error('closed'); S.conn.i++; renderXSheet(); };
+    try {
+      if (c.kind === 'api') {
+        const t = await api('/api/extras/test', { key, apiKey: body.apiKey, url: body.url }).catch((er) => ({ ok: false, error: er.message }));
+        if (!t.ok) throw new Error(t.error || 'That key didn\'t work.');
+        if (t.models?.length && !body.model) body.model = t.pick || undefined;
+        await adv(250);
+      } else await adv(450);
+      const out = await api('/api/extras/add', { key, ...body });
+      S.profiles = out.profiles || S.profiles;
+      const st = out.setup || {};
+      if (st.error) throw new Error(st.error);
+      if (st.open) openUrl(st.open);
+      await adv(420);
+      await loadDash();
+      while (S.conn.i < steps.length - 1) await adv(320);
+      S.conn.ok = true; S.conn.msg = st.message || ''; renderXSheet();
+      await sleep(900);
+      if (S.conn?.key !== key) return;
+      S.conn = null; S.xOpen = null; renderXSheet();
+      go('agent', { agentId: out.id });
+    } catch (er) {
+      if (er.message === 'closed') return;
+      S.conn.ok = false; S.conn.msg = er.message; renderXSheet();
+    }
+  }
+  function connSteps() {
+    const k = S.conn;
+    return `<ol class="cx-steps">${k.steps.map((s, i) => {
+      const st = k.ok === false && i === k.i ? 'bad' : i < k.i || k.ok ? 'done' : i === k.i ? 'now' : 'todo';
+      return `<li class="cx-${st}" data-key="cx${i}"><span class="cx-ic">${st === 'done' ? I.tick : st === 'bad' ? I.x : st === 'now' ? '<span class="cx-spin"></span>' : ''}</span><span class="cx-t">${esc(s)}${st === 'now' ? '<span class="cx-dots"><i></i><i></i><i></i></span>' : ''}</span></li>`;
+    }).join('')}</ol>${k.ok === false ? `<p class="cx-err">${esc(k.msg)}</p>` : k.ok ? `<p class="cx-ok">${I.tick}Connected${k.msg ? ' · ' + esc(k.msg) : ''}</p>` : ''}`;
+  }
   function renderXSheet() {
     const m = $('modal');
     const c = S.extras?.find((x) => x.key === S.xOpen);
     if (!c) { if (m.__x) { closeModal(); m.__x = false; } return; }
     m.__x = true; openModal();
     const isApi = c.kind === 'api';
+    if (S.conn?.key === c.key && (!c.needsKey || S.conn.i > 0 || S.conn.ok != null || S.conn.started)) {
+      put(m, `<div class="dialog ksheet cx">
+        <div class="ks-top">${extraLogo(c, true)}<div class="ks-name"><b>${esc(c.name)}</b><small>${esc(c.by)} · ${esc(c.price)}</small></div><button class="icon-btn sm" data-xclose type="button" title="Close">${I.x}</button></div>
+        ${connSteps()}
+        <div class="ks-foot">${S.conn.ok === false ? `<button class="btn ghost" data-xclose type="button">Close</button><button class="btn" data-xretry type="button">Try again</button>` : ''}</div>
+      </div>`);
+      m.onclick = (e) => { if (e.target === m && S.conn?.ok !== null) { S.conn = null; S.xOpen = null; renderXSheet(); } };
+      return;
+    }
     put(m, `<div class="dialog ksheet">
       <div class="ks-top">${extraLogo(c, true)}<div class="ks-name"><b>${esc(c.name)}</b><small>${esc(c.by)} · ${esc(c.price)}</small></div><button class="icon-btn sm" data-xclose type="button" title="Close">${I.x}</button></div>
       <p class="ks-desc">${esc(c.desc)}</p>
@@ -1699,7 +1815,8 @@
     const other = c.account && c.account !== x.account;
     return `<div class="psec"><h5>Context<span class="cmp"><button class="cmp-b" data-compact type="button"${x.busy ? ' disabled' : ''} title="Sum up the chat so far so it stays fast">${x.compacting ? 'Compacting…' : 'Compact'}${x.compactAt === 'reply' ? '<em>Auto</em>' : x.compactAt && x.compactAt !== 'off' ? `<em>${Math.round(x.compactAt / 1000) >= 1000 ? '1M' : Math.round(x.compactAt / 1000) + 'K'}</em>` : ''}</button><button class="cmp-a" data-compact-menu type="button" title="Compact options">${I.down}</button></span></h5>
       ${S.hubSettings.autoCompact ? `<p class="muted" style="margin:-4px 0 8px">Auto-compacts at ${kTok(S.hubSettings.autoCompact)}</p>` : ''}
-      <div class="ctx-head"><span>${pc.toFixed(0)}% used</span><span>${kTok(c.used)} / ${kTok(max)}</span></div>
+      <div class="ctx-head"><span>${c.estimated ? 'About ' : ''}${pc.toFixed(0)}% used</span><span>${c.estimated ? '~' : ''}${kTok(c.used)} / ${kTok(max)}</span></div>
+      ${c.estimated ? '<p class="muted" style="margin:-2px 0 8px">After the compact: the summary plus the agent\'s own setup. Exact after the next reply.</p>' : ''}
       <div class="segbar">${parts.filter((r) => r[1] > 0).map((r) => `<i style="width:${Math.max(0.6, (r[1] / max) * 100)}%;background:${r[2]}"></i>`).join('')}</div>
       ${rows.map((r) => `<div class="crow"><span class="sq" style="background:${r[2]}"></span><span class="grow">${r[0]}</span><span class="n">${kTok(r[1])}</span><span class="p">${((r[1] / max) * 100).toFixed(1)}%</span></div>`).join('')}
       ${other ? `<p class="muted" style="margin:10px 0 0">From ${esc(nameFor(c.account))}. ${esc(nameOf(p))} hasn't replied yet.</p>` : ''}
@@ -2366,7 +2483,7 @@
     let body = '';
     if (S.setTab === 'general') body = `
       <div class="sgroup"><h4>Chats</h4>
-        ${setRow('Auto-compact', 'When a chat gets this long, the agent writes a summary and carries on from it.', seg('autoCompact', [[0, 'Off'], [250000, '250K'], [500000, '500K'], [1000000, '1M']], true))}
+        ${setRow('Auto-compact', 'When a chat gets this long (or 85% of the model\'s space, whichever comes first), the agent writes a summary and carries on from it.', seg('autoCompact', [[250000, '250K'], [500000, '500K'], [1000000, '1M']], true))}
         ${setRow('Enter sends', 'Off: Ctrl+Enter sends, Enter adds a new line.', sw('enterSends'))}
         ${setRow('Messages while an agent is working', 'Steer: a new message stops the current reply and the agent carries on with it in mind. Queue: messages wait and go one after another.', seg('busyMode', [['now', 'Steer'], ['queue', 'Queue']]))}
         ${setRow('Open work steps', 'Show every step a reply took, not folded up.', sw('stepsOpen'))}
@@ -2534,16 +2651,174 @@
         <span class="pjr-col" title="${esc(fs_.join('\n'))}">${fs_.length ? esc(shortPath(fs_[0])) + (fs_.length > 1 ? ` +${fs_.length - 1}` : '') : '—'}</span>
         <span class="pjr-col num">${st.n || '—'}</span>
         <span class="pjr-col">${st.busy ? '<span class="pjr-live">Working</span>' : st.last ? esc(ago(st.last)) : '—'}</span>
-        <span class="pjr-col">${(p.memory || []).length ? `${(p.memory || []).length} notes` : '—'}${cond ? ` · ${esc(nameOf(cond))} conducts` : ''}</span>
+        <span class="pjr-col">${(p.memory || []).length ? `${(p.memory || []).length} notes` : '—'}${p.pm?.on ? ' · Managed' : ''}</span>
         <span class="pjr-acts"><button class="btn sm ghost" data-pj-files="${esc(p.id)}" type="button">Files</button><button class="btn sm" data-pj-chat="${esc(p.id)}" type="button">New chat</button></span>
       </div>`;
     };
-    put($('stage'), `<div class="page solid"><div class="col wide pg">
+    put($('stage'), `<div class="page"><div class="col wide pg">
       <header class="pg-top row-top"><div><h1>Projects</h1><p>Each project gives agents its folders, your notes and a shared memory, so nobody has to be told twice.</p></div>
         <button class="btn" data-pj-new type="button">${I.plus}New project</button></header>
       ${S.projects.length ? `<div class="pjt"><div class="pjr head"><span class="pjr-dot" style="visibility:hidden"></span><span class="pjr-main">Project</span><span class="pjr-col">Folder</span><span class="pjr-col num">Chats</span><span class="pjr-col">Last active</span><span class="pjr-col">Memory</span><span class="pjr-acts"></span></div>${S.projects.map(row).join('')}</div>`
         : `<div class="pg-blank"><h3>No projects yet</h3><p>Make one for each app or job. Give it its folders and a few notes, then start chats inside it.</p><button class="btn" data-pj-new type="button">${I.plus}New project</button></div>`}
     </div></div>`);
+    renderProjSheet();
+  }
+  /* ---------- Coordinator page: a live family tree of chats, projects and sub-sessions ---------- */
+  async function loadCoordTree(quiet) {
+    if (S.coTreeBusy) return;
+    S.coTreeBusy = true;
+    try {
+      const r = await api('/api/coordinator/tree', { hours: S.coAge || store.get('coAge', 72) });
+      S.coTree = { ...(S.coTree || {}), nodes: r.nodes || [], flows: r.flows || [], co: r.coordinator, at: Date.now() };
+      if (!S.coTree.seenFlows) S.coTree.seenFlows = new Set();
+    } catch (er) { if (!quiet) toast(er.message, true); }
+    S.coTreeBusy = false;
+  }
+  const CO = { W: 196, H: 64, GAP: 18, LH: 124 };
+  function coElbow(px, py, cx, cy) {
+    const mid = Math.round((py + cy) / 2);
+    if (Math.abs(cx - px) < 1) return `M${px} ${py}V${cy}`;
+    const d = cx > px ? 1 : -1, r = Math.min(12, Math.abs(cx - px) / 2, (cy - py) / 4);
+    return `M${px} ${py}V${mid - r}Q${px} ${mid} ${px + d * r} ${mid}H${cx - d * r}Q${cx} ${mid} ${cx} ${mid + r}V${cy}`;
+  }
+  function coLayout(nodes) {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const items = new Map([['root', { id: 'root', kind: 'root' }]]);
+    const kids = new Map();
+    const add = (p, c) => { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(c); };
+    for (const n of nodes) items.set(n.id, { ...n, kind: 'chat' });
+    const projs = new Map();
+    for (const n of nodes) {
+      if (n.parent && byId.has(n.parent)) add(n.parent, n.id);
+      else if (n.project) {
+        const pid = 'p:' + n.project;
+        if (!projs.has(pid)) { const pj = projectById(n.project); projs.set(pid, { id: pid, kind: 'project', pid: n.project, title: n.projectName || pj?.name || 'Project', color: projColor(pj), members: [] }); }
+        projs.get(pid).members.push(n); add(pid, n.id);
+      } else add('root', n.id);
+    }
+    for (const p of projs.values()) { items.set(p.id, p); add('root', p.id); }
+    const wid = new Map();
+    const width = (id) => { if (wid.has(id)) return wid.get(id); const ks = kids.get(id) || []; const w = Math.max(CO.W, ks.reduce((s, k) => s + width(k), 0) + CO.GAP * Math.max(0, ks.length - 1)); wid.set(id, w); return w; };
+    const pos = new Map(); let maxD = 0;
+    const place = (id, x0, depth) => {
+      const w = width(id); pos.set(id, { x: Math.round(x0 + w / 2), y: depth * CO.LH }); maxD = Math.max(maxD, depth);
+      let cx = x0; for (const k of kids.get(id) || []) { place(k, cx, depth + 1); cx += width(k) + CO.GAP; }
+    };
+    place('root', 0, 0);
+    const parentOf = new Map(); for (const [p, ks] of kids) for (const k of ks) parentOf.set(k, p);
+    return { items, kids, pos, parentOf, w: width('root'), h: maxD * CO.LH + CO.H };
+  }
+  function coCard(it) {
+    if (it.kind === 'root') {
+      const cs = S.cur; const c = S.hubSettings.coordinator || {};
+      return `${av(profile(cs?.account || c.account), 'sm', cs?.busy)}<span class="cn-t"><b>Coordinator</b><small>${cs?.busy ? 'Working' : c.watch ? 'Watching your chats' : 'Ready'}</small></span>`;
+    }
+    if (it.kind === 'project') {
+      const ids = [...new Set(it.members.map((m) => m.account))];
+      return `<i class="cn-bar" style="background:${it.color}"></i><span class="cn-t"><b>${esc(it.title)}</b><small>${it.members.length} chat${it.members.length > 1 ? 's' : ''}${it.members.some((m) => m.busy) ? ' · working' : ''}</small></span>${facePile(ids, 3)}`;
+    }
+    const st = { working: 'Working', error: 'Error', waiting: 'Needs you', idle: ago(it.updated) }[it.state] || '';
+    return `${av(profile(it.account), 'sm', it.busy)}<span class="cn-t"><b>${esc(it.title || 'New chat')}</b><small><i class="cn-dot ${esc(it.state)}"></i>${esc(st)}${it.parent ? ' · sub-session' : ''}</small></span>`;
+  }
+  function renderCoordTree() {
+    const host = $('co-tree');
+    if (!host || !S.coTree) return;
+    if (!$('co-inner')) host.innerHTML = `<div class="co-bar" id="co-bar"></div><div class="co-canvas" id="co-canvas"><div class="co-scale" id="co-scale"><div class="co-inner" id="co-inner"></div><svg class="co-fx" id="co-fx"></svg></div></div>`;
+    const age = S.coAge || store.get('coAge', 72);
+    const nodes = S.coTree.nodes || [];
+    put($('co-bar'), `<div class="co-ages">${[[24, '24 hours'], [72, '3 days'], [168, '7 days'], [720, '30 days'], [8760, 'All']].map(([h, l]) => `<button class="${age === h ? 'on' : ''}" data-co-age="${h}" type="button">${l}</button>`).join('')}</div><span class="co-count">${nodes.length ? `${nodes.length} chat${nodes.length > 1 ? 's' : ''}${nodes.length >= 40 ? ' (newest 40)' : ''}` : ''}</span>`);
+    const L = coLayout(nodes);
+    const off = (id) => { const p = L.pos.get(id); return { x: p.x, y: p.y }; };
+    let lines = '';
+    for (const [k, p] of L.parentOf) { const a = off(p), b = off(k); lines += `<path data-key="l${esc(k)}" class="co-ln" pathLength="1" style="d:path('${coElbow(a.x, a.y + CO.H, b.x, b.y)}')"/>`; }
+    const cards = [...L.items.values()].map((it) => { const p = off(it.id); return `<button class="cnode ${it.kind}${it.busy || (it.kind === 'root' && S.cur?.busy) ? ' busy' : ''}" data-key="n${esc(it.id)}" ${it.kind === 'root' ? '' : `data-co-node="${esc(it.kind === 'project' ? it.pid : it.id)}" data-kind="${it.kind}"`} type="button" style="left:${p.x - CO.W / 2}px;top:${p.y}px">${coCard(it)}</button>`; }).join('');
+    const empty = nodes.length ? '' : `<div class="co-empty" style="top:${CO.H + 40}px">No chats in this time. New chats branch off here as they start.</div>`;
+    put($('co-inner'), `<svg class="co-lines" width="${L.w}" height="${L.h}">${lines}</svg>${cards}${empty}`);
+    // Fit: shrink a little to fit the space (never below 60%), centre it, scroll for the rest.
+    const cv = $('co-canvas'), sc = $('co-scale'), inner = $('co-inner'), fx = $('co-fx');
+    const avail = Math.max(320, cv.clientWidth - 48);
+    const k = Math.max(0.6, Math.min(1, avail / L.w));
+    inner.style.width = L.w + 'px'; inner.style.height = (L.h + 60) + 'px';
+    fx.setAttribute('width', L.w); fx.setAttribute('height', L.h + 60);
+    sc.style.width = Math.round(L.w * k) + 'px'; sc.style.height = Math.round((L.h + 60) * k) + 'px';
+    sc.style.setProperty('--k', k);
+    // Messages moving between the Coordinator and a chat: a pulse runs along the brackets (down = to the chat, up = to the Coordinator).
+    for (const f of S.coTree.flows || []) {
+      const fk = f.chat + ':' + f.at + ':' + f.dir;
+      if (S.coTree.seenFlows.has(fk)) continue;
+      S.coTree.seenFlows.add(fk);
+      if (Date.now() - f.at > 15000 || !L.pos.has(f.chat)) continue;
+      const chain = []; let id = f.chat; while (id && id !== 'root') { chain.unshift(id); id = L.parentOf.get(id); }
+      let d = '', prev = 'root';
+      for (const c of chain) { const a = off(prev), b = off(c); d += coElbow(a.x, a.y + CO.H, b.x, b.y); prev = c; }
+      if (!d || document.documentElement.classList.contains('less-motion')) continue;
+      for (const lag of [0, 140, 280]) {
+        const pth = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        pth.setAttribute('d', d); pth.setAttribute('pathLength', '1'); pth.setAttribute('class', 'co-pulse' + (f.dir === 'up' ? ' up' : ''));
+        fx.appendChild(pth);
+        const from = f.dir === 'up' ? -1 : 0.08, to = f.dir === 'up' ? 0.08 : -1;
+        const an = pth.animate([{ strokeDashoffset: from, opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.85 }, { strokeDashoffset: to, opacity: 0 }], { duration: 1300, delay: lag, easing: 'cubic-bezier(.45,0,.25,1)', fill: 'both' });
+        an.onfinish = () => pth.remove();
+      }
+      const target = $('co-inner').querySelector(`[data-key="n${CSS.escape(f.dir === 'up' ? 'root' : f.chat)}"]`);
+      if (target) { target.classList.remove('ping'); void target.offsetWidth; setTimeout(() => target.classList.add('ping'), 1100); }
+    }
+  }
+
+  /* ---------- one project: its own page ---------- */
+  async function loadProjDoc() {
+    try { S.projDoc = await api('/api/projects', { op: 'doc', id: S.projId }); } catch (er) { toast(er.message, true); S.projDoc = { text: '', file: '' }; }
+    render();
+  }
+  function renderProject() {
+    $('stage').__mode = 'project';
+    const p = projectById(S.projId);
+    if (!p) { put($('stage'), `<div class="page"><div class="pp"><button class="pg-back" data-back="projects" type="button">${I.left}Projects</button><p class="muted">This project was deleted.</p></div></div>`); return; }
+    const tab = S.projTabP || 'overview';
+    const chats = S.sessions.filter((x) => x.project === p.id && !x.pm);
+    const groups = S.groups.filter((g) => g.project === p.id);
+    const items = [...chats.map((x) => ({ kind: 'c', id: x.id, title: x.title, when: x.updated, busy: x.busy, faces: [x.account], sub: x.parent ? 'Sub-session' : x.byCoord ? 'Started by the Coordinator' : '' })), ...groups.map((g) => ({ kind: 'g', id: g.id, title: g.title || 'Group chat', when: g.updated, busy: g.run?.running, faces: g.agents.map((a) => a.id), sub: 'Group chat' }))]
+      .sort((a, b) => (b.busy - a.busy) || String(b.when).localeCompare(String(a.when)));
+    const mem = p.memory || [];
+    const pm = p.pm || {};
+    const pmS = pm.sessionId ? S.sessions.find((x) => x.id === pm.sessionId) : null;
+    const last = items[0]?.when;
+    const row = (it) => `<button class="pp-chat" ${it.kind === 'g' ? `data-open-group="${esc(it.id)}"` : `data-open="${esc(it.id)}"`} type="button">${facePile(it.faces, 3, 'sm')}<span class="pp-ct"><b>${esc(it.title || 'New chat')}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>${it.busy ? '<span class="ags run">Working</span>' : `<span class="pp-when">${esc(ago(it.when))}</span>`}</button>`;
+    const tabs = [['overview', 'Overview'], ['doc', 'Project.md'], ['memory', `Memory${mem.length ? ` · ${mem.length}` : ''}`], ['chats', `Chats${items.length ? ` · ${items.length}` : ''}`], ['manager', 'Manager']];
+    let body = '';
+    if (tab === 'overview') {
+      body = `<div class="pp-facts"><div><span>Chats</span><b>${items.length}</b></div><div><span>Working now</span><b>${items.filter((i) => i.busy).length}</b></div><div><span>Memory notes</span><b>${mem.length}</b></div><div><span>Last active</span><b>${last ? esc(ago(last)) : '—'}</b></div></div>
+        <div class="pp-cols">
+          <section class="pp-sec"><h3>Latest chats<button class="link-btn" data-pp-tab="chats" type="button">All</button></h3>${items.slice(0, 6).map(row).join('') || '<p class="pp-none">No chats yet. Start one and it gets this project\'s folders, notes and memory.</p>'}</section>
+          <section class="pp-sec"><h3>About</h3><p class="pp-notes">${esc(p.notes || 'No notes yet. Add some in Edit setup.')}</p>
+            <h3>Folders</h3>${projFolders(p).map((f, i) => `<div class="pp-f">${I.folder}<span title="${esc(f)}">${esc(f)}</span>${i === 0 ? '<em>Start here</em>' : ''}</div>`).join('') || '<p class="pp-none">No folders.</p>'}
+            <h3>Project manager</h3><p class="pp-notes">${pm.on && pmS ? `${esc(nameFor(pm.account))} looks after this project and reports to the Coordinator.` : 'Off. Turn it on in the Manager tab.'}</p></section>
+        </div>`;
+    } else if (tab === 'doc') {
+      const d = S.projDoc;
+      body = !d ? `<div class="pp-sec">${skelRows(5)}</div>` : S.projDocEdit
+        ? `<section class="pp-sec"><textarea id="pp-doc" class="pp-doc-ed" spellcheck="false">${esc(d.text)}</textarea><div class="pp-doc-acts"><span class="muted grow">Every agent on this project reads this file.</span><button class="btn ghost" data-pp-doccancel type="button">Cancel</button><button class="btn" data-pp-docsave type="button">Save</button></div></section>`
+        : `<section class="pp-sec"><div class="pp-doc-h"><span class="muted grow" title="${esc(d.file)}">${esc(shortPath(d.file))}</span><button class="btn sm ghost" data-pp-docedit type="button">Edit</button></div><div class="ai pp-doc">${md(d.text)}</div></section>`;
+    } else if (tab === 'memory') {
+      body = `<section class="pp-sec"><p class="muted">Short facts every agent on this project knows. Agents add to it themselves with REMEMBER: lines.</p><div class="mem-add"><input id="pp-mem" placeholder="Add something every agent should know" maxlength="400" /><button class="btn sm" data-pp-memadd type="button">Add</button></div>
+        <div class="mem-list">${mem.slice().reverse().map((x) => `<div class="mem-row"><span class="mem-t">${esc(x.text)}</span><small>${esc(x.by === 'me' ? 'You' : nameFor(x.by))} · ${esc(ago(x.time))}</small><button class="icon-btn sm" data-pp-memdel="${esc(x.id)}" type="button" title="Forget this">${I.x}</button></div>`).join('') || '<p class="pp-none">Nothing yet.</p>'}</div></section>`;
+    } else if (tab === 'chats') {
+      body = `<section class="pp-sec">${items.map(row).join('') || '<p class="pp-none">No chats yet.</p>'}</section>`;
+    } else {
+      const agents = orderedProfiles().filter((q) => ready(q) && !q.extra);
+      body = `<section class="pp-sec pp-pm"><h3>Project manager</h3><p class="muted">A copy of the Coordinator that only looks after this project: it keeps the chats on track and Project.md up to date, and reports to your main Coordinator. Talk to it here, or manage everything through the main Coordinator.</p>
+        <div class="set-row"><div class="set-t"><b>Turn on the project manager</b><small>Uses its agent's allowance only when it's asked something.</small></div><div class="set-c">${swHub(pm.on, 'data-pp-pm="toggle"')}</div></div>
+        <div class="set-row"><div class="set-t"><b>Agent</b></div><div class="set-c"><select id="pp-pm-agent" class="co-sel">${agents.map((q) => `<option value="${esc(q.id)}"${(pm.account || S.hubSettings.coordinator?.account) === q.id ? ' selected' : ''}>${esc(nameOf(q))}</option>`).join('')}</select>${pm.on ? '<button class="btn sm ghost" data-pp-pm="save" type="button">Save</button>' : ''}</div></div>
+        ${pm.on && pmS ? `<div class="btns"><button class="btn" data-pp-pmopen type="button">Open the manager chat</button></div>` : ''}</section>`;
+    }
+    put($('stage'), `<div class="page"><div class="pp">
+      <button class="pg-back" data-back="projects" type="button">${I.left}Projects</button>
+      <header class="pp-head"><i class="pp-dot" style="--c:${projColor(p)}"></i><div class="pp-id"><h1>${esc(p.name)}</h1><p>${projFolders(p).length ? esc(shortPath(projFolders(p)[0])) : 'No folder'}${pm.on ? ' · Managed' : ''}</p></div>
+        <div class="pp-acts"><button class="btn ghost" data-pp-setup type="button">Edit setup</button>${projFolders(p).length ? `<button class="btn ghost" data-pj-files="${esc(p.id)}" type="button">Files</button>` : ''}<button class="btn" data-pj-chat="${esc(p.id)}" type="button">${I.plus}New chat</button></div></header>
+      <nav class="pp-tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-pp-tab="${k}" type="button">${l}</button>`).join('')}</nav>
+      <div class="pp-body">${body}</div>
+    </div></div>`);
+    if (tab === 'doc' && !S.projDoc) loadProjDoc();
     renderProjSheet();
   }
   function renderProjSheet() {
@@ -2562,17 +2837,16 @@
         <div class="pjs-folders">${e.folders.map((f, i) => `<div class="pjs-f">${I.folder}<span title="${esc(f)}">${esc(f)}</span>${i === 0 ? '<em>Start here</em>' : `<button class="link-btn" data-pj-first="${i}" type="button">Start here</button>`}<button class="icon-btn sm" data-pj-rmf="${i}" type="button" title="Remove">${I.x}</button></div>`).join('') || '<div class="pjs-none">No folders yet.</div>'}</div>
         <button class="btn sm ghost" data-pj-addf type="button">${I.plus}Add folder</button></div>
       <label class="fl">Notes for the agents<textarea id="pj-notes" rows="4" placeholder="What this project is, rules, where things live.">${esc(e.notes)}</textarea></label>`;
-    const team = `
+    const team = `<div style="display:none">
       <div class="fl">Conductor<span class="fl-h">One agent who keeps the project on track. Any other agent with Bypass permissions writes a plan first, and the Conductor approves it or asks for changes before anything is changed.</span>
         <div class="cond-pick">${[`<button class="cp${!e.conductor ? ' on' : ''}" data-pj-cond="" type="button"><span class="cp-none">${I.x}</span><span>Nobody</span></button>`, ...conds.map((p) => `<button class="cp${e.conductor === p.id ? ' on' : ''}" data-pj-cond="${esc(p.id)}" type="button">${av(p, 'xs')}<span>${esc(nameOf(p))}</span></button>`)].join('')}</div>
-        ${e.conductor ? `<div class="set-row tight">${'<div class="set-t"><b>Plans must be approved</b><small>Turn off to keep the Conductor without the approval step.</small></div>'}<div class="set-c">${swHub(e.conductorOn, 'data-pj-condon')}</div></div>` : ''}</div>
+        </div></div>
       <div class="fl">Team memory<span class="fl-h">Shared by every agent on this project. Agents add to it themselves when they learn something worth keeping.</span>
         ${e.id ? `<div class="mem-add"><input id="mem-new" placeholder="Add something every agent should know" maxlength="400" /><button class="btn sm" data-mem-add type="button">Add</button></div>
         <div class="mem-list">${mem.slice().reverse().map((x) => `<div class="mem-row"><span class="mem-t">${esc(x.text)}</span><small>${esc(x.by === 'me' ? 'You' : nameFor(x.by))} · ${esc(ago(x.time))}</small><button class="icon-btn sm" data-mem-del="${esc(x.id)}" type="button" title="Forget this">${I.x}</button></div>`).join('') || '<div class="pjs-none">Nothing yet.</div>'}</div>` : '<div class="pjs-none">Create the project first.</div>'}</div>`;
     put(m, `<div class="dialog pjsheet" role="dialog" aria-label="${e.id ? 'Edit project' : 'New project'}">
       <div class="pjs-h"><h3>${e.id ? esc(e.name || 'Edit project') : 'New project'}</h3><button class="icon-btn sm" data-pj-cancel type="button" title="Close">${I.x}</button></div>
-      <div class="mseg pjs-tabs"><button class="${tab === 'setup' ? 'on' : ''}" data-pj-tab="setup" type="button">Setup</button><button class="${tab === 'team' ? 'on' : ''}" data-pj-tab="team" type="button">Team${mem.length ? ` · ${mem.length}` : ''}</button></div>
-      <div class="pjs-body">${tab === 'setup' ? setup : team}</div>
+      <div class="pjs-body">${setup}</div>
       <div class="pjs-foot">${e.id ? `<button class="btn ghost danger" data-pj-del="${esc(e.id)}" type="button">Delete</button>` : ''}<span class="grow"></span><button class="btn ghost" data-pj-cancel type="button">Cancel</button><button class="btn" data-pj-save type="button">${e.id ? 'Save' : 'Create project'}</button></div>
     </div>`);
     m.onclick = (ev) => { if (ev.target === m) { S.projEdit = null; renderProjSheet(); } };
@@ -3230,7 +3504,9 @@
     if (document.activeElement?.id === 'bar-name') return; // don't redraw under someone typing a new name
     let html = '';
     const nameBox = (v, kind, id) => `<input class="bt bt-edit" id="bar-name" data-kind="${kind}" data-id="${esc(id)}" value="${esc(v)}" data-was="${esc(v)}" spellcheck="false" autocomplete="off" maxlength="80" title="Click to rename" aria-label="Chat name" />`;
-    if (S.view === 'chat' && S.cur) html = nameBox(S.cur.title || 'New chat', 'c', S.cur.id);
+    if (S.view === 'chat' && S.cur?.coord) html = `<span class="bt">Coordinator</span>`;
+    else if (S.view === 'chat' && S.cur) html = nameBox(S.cur.title || 'New chat', 'c', S.cur.id);
+    else if (S.view === 'project') html = `<span class="bt">${esc(projectById(S.projId)?.name || 'Project')}</span>`;
     else if (S.view === 'group') html = `${S.group ? nameBox(S.group.title || 'Group chat', 'g', S.group.id) : '<span class="bt">Group chat</span>'}${S.group ? `<span class="bs">${S.group.agents.length} agents</span>` : ''}`;
     else if (S.view === 'groupNew') html = `<span class="bt">${S.gEdit ? 'Group settings' : 'New group chat'}</span>`;
     else if (S.view === 'agent') html = `<span class="bt">${esc(nameFor(S.agentId))}</span>`;
@@ -3243,7 +3519,7 @@
     else if (S.view === 'schedules') html = `<span class="bt">Schedules</span>`;
     else if (S.view === 'github') html = `<span class="bt">GitHub</span>`;
     else if (S.view === 'usage') html = `<span class="bt">Allowances</span>`;
-    if (S.view === 'chat' && S.cur) html += `<button class="link-btn bar-more" data-chat-menu type="button" title="Chat options">${I.more}</button>`;
+    if (S.view === 'chat' && S.cur && !S.cur.coord) html += `<button class="link-btn bar-more" data-chat-menu type="button" title="Chat options">${I.more}</button>`;
     put($('bar-title'), html);
   }
 
@@ -3259,6 +3535,7 @@
     else if (S.view === 'settings') renderSettings();
     else if (S.view === 'plugins') renderPlugins();
     else if (S.view === 'projects') renderProjects();
+    else if (S.view === 'project') renderProject();
     else if (S.view === 'scripts') renderScripts();
     else if (S.view === 'schedules') renderSchedules();
     else if (S.view === 'github') renderGithub();
@@ -3333,6 +3610,7 @@
     S.view = view;
     if ('curId' in extra) { S.curId = extra.curId; S.cur = (extra.curId && S.cache.get(extra.curId)) || null; store.set('cur', S.curId); }
     if ('agentId' in extra) S.agentId = extra.agentId;
+    if ('projId' in extra) { if (extra.projId !== S.projId) { S.projDoc = null; S.projTabP = 'overview'; } S.projId = extra.projId; }
     if ('groupId' in extra) { if (extra.groupId !== S.groupId) S.group = null; S.groupId = extra.groupId; store.set('groupId', S.groupId); S.mediaPage = 0; }
     if ('curId' in extra) S.mediaPage = 0;
     store.set('view', view === 'chat' || (view === 'group' && S.groupId) ? view : 'chat');
@@ -3542,6 +3820,24 @@
     if (await groupClick(t)) return;
     if ((el = t('[data-back]'))) return go(el.dataset.back);
     if (t('#add-agent') || t('[data-go-add]')) return go('add');
+    if (t('#open-coord')) {
+      const c = S.hubSettings.coordinator || {};
+      if (!c.on || !c.account) { toast('Pick an agent for the Coordinator first.'); S.setTab = 'coord'; return go('settings'); }
+      try { const r = await api('/api/coordinator/open', {}); remember(r.session); await loadSessions(); return go('chat', { curId: r.session.id }); }
+      catch (er) { toast(er.message, true); S.setTab = 'coord'; return go('settings'); }
+    }
+    if ((el = t('[data-co-age]'))) { S.coAge = Number(el.dataset.coAge); store.set('coAge', S.coAge); S.coTree.nodes = []; await loadCoordTree(); return renderCoordTree(); }
+    if (t('[data-co-clear]')) {
+      if (!(await ask('Clear the Coordinator\'s messages?', 'The messages on screen go. The Coordinator keeps what it already knows.', 'Clear'))) return;
+      try { const r = await api('/api/coordinator/clear', {}); S.cur = r.session; remember(r.session); S.typer.seen.set(r.session.id, 0); } catch (er) { toast(er.message, true); }
+      return render();
+    }
+    if (t('[data-co-new]')) {
+      if (!(await ask('Start a fresh Coordinator session?', 'The old session is kept in your archived chats. The new one starts with an empty memory.', 'Start fresh'))) return;
+      try { const r = await api('/api/coordinator/new', {}); remember(r.session); await loadSessions(); toast('Fresh Coordinator session started.'); return go('chat', { curId: r.session.id }); } catch (er) { toast(er.message, true); }
+      return;
+    }
+    if ((el = t('[data-co-node]'))) { const id = el.dataset.coNode; if (el.dataset.kind === 'project') return go('project', { projId: id }); return go('chat', { curId: id }); }
     if (t('#open-agents')) return go('agents');
     if (t('#open-settings')) return go(S.view === 'settings' ? 'chat' : 'settings');
     if (t('#open-plugins')) { S.plugins = null; return go('plugins'); }
@@ -3575,7 +3871,27 @@
     }
     if (t('[data-pj-new]')) { S.projTab = 'setup'; S.projEdit = { name: '', folders: [], notes: '', color: 'blue' }; return render(); }
     if (t('[data-pj-cancel]')) { S.projEdit = null; return render(); }
-    if ((el = t('[data-pj-edit]')) && !t('[data-pj-chat], [data-pj-files]')) { const p = projectById(el.dataset.pjEdit); S.projTab = 'setup'; S.projEdit = { ...p, folders: [...projFolders(p)] }; return render(); }
+    if ((el = t('[data-pj-edit]')) && !t('[data-pj-chat], [data-pj-files]')) { if (S.view === 'projects') return go('project', { projId: el.dataset.pjEdit }); const p = projectById(el.dataset.pjEdit); S.projTab = 'setup'; S.projEdit = { ...p, folders: [...projFolders(p)] }; return render(); }
+    if ((el = t('[data-pp-tab]'))) { S.projTabP = el.dataset.ppTab; if (S.projTabP === 'doc' && !S.projDoc) loadProjDoc(); return render(); }
+    if (t('[data-pp-docedit]')) { S.projDocEdit = true; return render(); }
+    if (t('[data-pp-doccancel]')) { S.projDocEdit = false; return render(); }
+    if (t('[data-pp-docsave]')) {
+      try { const r = await api('/api/projects', { op: 'docSave', id: S.projId, text: $('pp-doc')?.value || '' }); S.projDoc = r; S.projDocEdit = false; toast('Saved. Every agent on this project sees it.'); } catch (er) { toast(er.message, true); }
+      return render();
+    }
+    if ((el = t('[data-pp-pm]'))) {
+      const p = projectById(S.projId); const pm = p?.pm || {};
+      const on = el.dataset.ppPm === 'toggle' ? !pm.on : pm.on;
+      const account = $('pp-pm-agent')?.value || pm.account || S.hubSettings.coordinator?.account || orderedProfiles().find(ready)?.id || '';
+      try { const r = await api('/api/projects', { op: 'pm', id: S.projId, on, account }); S.projects = r.projects; await loadSessions(); toast(on ? 'Project manager is on.' : 'Project manager is off.'); } catch (er) { toast(er.message, true); }
+      return render();
+    }
+    if (t('[data-pp-pmopen]')) { const pm = projectById(S.projId)?.pm; if (pm?.sessionId) return go('chat', { curId: pm.sessionId }); return; }
+    if (t('[data-pp-memadd]')) { const v = $('pp-mem')?.value?.trim(); if (!v) return; try { S.projects = (await api('/api/projects', { op: 'memory', id: S.projId, add: v })).projects; } catch (er) { toast(er.message, true); } return render(); }
+    if ((el = t('[data-pp-memdel]'))) { try { S.projects = (await api('/api/projects', { op: 'memory', id: S.projId, remove: el.dataset.ppMemdel })).projects; } catch (er) { toast(er.message, true); } return render(); }
+    if (t('[data-pp-setup]')) { const p = projectById(S.projId); S.projTab = 'setup'; S.projEdit = { ...p, folders: [...projFolders(p)] }; return renderProjSheet(); }
+    if ((el = t('[data-add-f]'))) { S.addF = el.dataset.addF; S.addLimit = 80; return render(); }
+    if (t('[data-add-more]')) { S.addLimit = (S.addLimit || 80) + 120; return render(); }
     if ((el = t('[data-pj-color]'))) { keepProjFields(); S.projEdit.color = el.dataset.pjColor; return renderProjSheet(); }
     if (t('[data-pj-addf]')) { keepProjFields(); const f = await pickFolder(S.projEdit.folders.at(-1) || ''); if (f && !S.projEdit.folders.includes(f)) S.projEdit.folders.push(f); return renderProjSheet(); }
     if ((el = t('[data-pj-rmf]'))) { keepProjFields(); S.projEdit.folders.splice(Number(el.dataset.pjRmf), 1); return renderProjSheet(); }
@@ -3622,7 +3938,7 @@
       const cur = String(S.cur.compactAt || '');
       const def = Number(S.hubSettings.autoCompact) || 0;
       const opt = (v, l) => `<button class="cm-r${cur === String(v) ? ' on' : ''}" data-cmp-auto="${v}" type="button"><span>${l}</span>${I.tick}</button>`;
-      openMenu(el, `<div class="cm"><button class="cm-r" data-cmp-now type="button"${S.cur.busy ? ' disabled' : ''}><span>Compact now</span></button><div class="cm-h">Auto-compact</div>${opt('', `Default (${def ? Math.round(def / 1000) + 'K' : 'off'})`)}${opt('off', 'Off')}${opt('reply', 'After every reply')}${opt(250000, 'At 250K')}${opt(500000, 'At 500K')}${opt(1000000, 'At 1M')}</div>`);
+      openMenu(el, `<div class="cm"><button class="cm-r" data-cmp-now type="button"${S.cur.busy ? ' disabled' : ''}><span>Compact now</span></button><div class="cm-h">Auto-compact</div>${opt('', `Default (${Math.round((def || 250000) / 1000)}K)`)}${opt('reply', 'After every reply')}${opt(250000, 'At 250K')}${opt(500000, 'At 500K')}${opt(1000000, 'At 1M')}</div>`);
       return;
     }
     if ((el = t('[data-cmp-auto]'))) { closeMenu(); const v = el.dataset.cmpAuto; try { const r = await api('/api/session/autocompact', { id: S.cur.id, mode: /^\d+$/.test(v) ? Number(v) : v }); S.cur = { ...S.cur, ...r.session }; } catch (er) { toast(er.message, true); } return render(); }
@@ -3800,11 +4116,12 @@
     }
     if ((el = t('[data-xadd]'))) {
       const c = S.extras.find((x) => x.key === el.dataset.xadd);
-      if (c?.needsKey) { S.xOpen = c.key; return renderXSheet(); }
-      return addExtraAgent(el.dataset.xadd);
+      if (c?.needsKey) { S.xOpen = c.key; S.conn = null; return renderXSheet(); }
+      S.xOpen = c?.key; return connectFlow(el.dataset.xadd, {});
     }
-    if (t('[data-xclose]')) { S.xOpen = null; return renderXSheet(); }
-    if ((el = t('[data-xsave]'))) return addExtraAgent(el.dataset.xsave, { apiKey: $('x-key').value, model: $('x-model')?.value || undefined, url: $('x-url')?.value || undefined });
+    if (t('[data-xclose]')) { S.xOpen = null; S.conn = null; return renderXSheet(); }
+    if (t('[data-xretry]')) { const k = S.conn?.key; S.conn = null; const c = S.extras?.find((x) => x.key === k); if (c?.needsKey) return renderXSheet(); return connectFlow(k, {}); }
+    if ((el = t('[data-xsave]'))) return connectFlow(el.dataset.xsave, { apiKey: $('x-key').value, model: $('x-model')?.value || undefined, url: $('x-url')?.value || undefined });
     if ((el = t('[data-xsetup]'))) {
       try { const r = await api('/api/extras/setup', { id: el.dataset.xsetup }); if (r.setup?.open) openUrl(r.setup.open); toast(r.setup?.message || 'Done.'); } catch (er) { toast(er.message, true); }
       await loadDash(); return render();
@@ -4105,6 +4422,7 @@
     const busy = S.sessions.some((x) => x.busy) || S.groups.some((x) => x.busy);
     await loadSessions();
     if (S.view === 'chat' && S.curId) await loadCur();
+    if (S.view === 'chat' && S.cur?.coord) await loadCoordTree(true);
     await loadGroups();
     if (S.view === 'group' && S.groupId) await loadGroup();
     if (store.get('panel', false)) await loadChanges();

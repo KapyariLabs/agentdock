@@ -238,3 +238,13 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 /* first paint: no flash of a blank panel */
 .skel { height: 52px; margin: 6px 4px; border-radius: 11px; background: linear-gradient(90deg, #ffffff06, #ffffff0d, #ffffff06); background-size: 200% 100%; animation: sk 1.2s linear infinite; }
 @keyframes sk { to { background-position: -200% 0; } }
+
+/* Connect button (was a bare chain icon). */
+.cbtn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--text); background: #ffffff10; border: 1px solid #ffffff1c; flex: none; transition: background .18s, border-color .18s, color .18s, transform .18s; }
+.cbtn:hover { background: #ffffff1a; border-color: #ffffff2e; transform: translateY(-1px); }
+.cbtn svg { width: 15px; height: 15px; }
+.cbtn.on { color: #86efac; background: #22c55e14; border-color: #22c55e40; }
+.cbtn.off { color: #fca5a5; border-color: #ef444440; }
+.cbtn .cb-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px #22c55e26; }
+.cbtn .cb-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #ffffff2a; border-top-color: #fff; animation: cbspin .8s linear infinite; }
+@keyframes cbspin { to { transform: rotate(360deg); } }
